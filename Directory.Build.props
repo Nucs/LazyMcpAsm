@@ -1,0 +1,19 @@
+<Project>
+  <!-- Settings of every project. An undocumented member of the C# code fails the build (CS1591). -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <WarningsAsErrors>$(WarningsAsErrors);CS1591;nullable</WarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+
+    <!-- The one place the version is written: the exe's details, its own handshake and the release take it from here. -->
+    <Version>0.3.0</Version>
+    <Product>LazyMcpAsm</Product>
+    <Authors>Eli Belash</Authors>
+    <Copyright>© 2026 Eli Belash</Copyright>
+    <RepositoryUrl>https://github.com/Nucs/LazyMcpAsm</RepositoryUrl>
+  </PropertyGroup>
+</Project>

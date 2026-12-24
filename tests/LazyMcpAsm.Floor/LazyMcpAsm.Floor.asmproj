@@ -1,0 +1,19 @@
+<Project Sdk="AsmFoundation.Sdk/0.5.0">
+  <!--
+    lazymcp-floor.exe: a stdio program that does nothing (floor.asm). What its launch takes is what Windows
+    takes for any program, and lazymcp's launch is measured against it. Same subsystem, stack and heap as
+    lazymcp.exe, so that the two differ in their code only. Never shipped.
+  -->
+  <PropertyGroup>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>lazymcp-floor</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsAsErrors></WarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <LinkerArg Include="-subsystem:windows" />
+    <LinkerArg Include="-stack:262144,4096" />
+    <LinkerArg Include="-heap:65536,4096" />
+  </ItemGroup>
+</Project>

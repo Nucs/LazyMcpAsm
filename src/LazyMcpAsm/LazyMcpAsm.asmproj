@@ -1,0 +1,30 @@
+<Project Sdk="AsmFoundation.Sdk/0.5.0">
+  <!--
+    lazymcp.exe: the lazy stdio MCP proxy, in x86-64 assembly (NASM) on AsmFoundation.Sdk. One copy runs per
+    MCP server in every open client session, and nearly all of them only ever wait, so the waiting state is
+    what this program is built for: one thread, no timer, no buffer, its working set given back to Windows.
+    It imports kernel32 and ntdll (ntdll.def) and nothing else, which leaves these two and KernelBase as the
+    only DLLs in the process: every further one would cost each copy private pages.
+  -->
+  <PropertyGroup>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>lazymcp</AssemblyName>
+    <!-- NASM's warnings are errors. The repository's own list of C# codes does not apply here. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsAsErrors></WarningsAsErrors>
+    <!-- The repository's version (Directory.Build.props), as text and as numbers: version.asm, and the proxy's own
+         handshake. -->
+    <DefineConstants>$(DefineConstants);LAZYMCP_VERSION=$(Version);LAZYMCP_VERSION_NUMBERS=$(Version.Replace('.', ',')),0</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- GUI subsystem: Windows gives it no console, so no conhost.exe rides along with every copy. Stdio
+         works all the same, because MCP clients pass pipe handles. -->
+    <LinkerArg Include="-subsystem:windows" />
+    <!-- Address space for the main thread's stack and for the threads that live while a server runs; only
+         the pages they touch are ever committed. The heap is the loader's: this program uses none. -->
+    <LinkerArg Include="-stack:262144,4096" />
+    <LinkerArg Include="-heap:65536,4096" />
+  </ItemGroup>
+  <Import Project="ntdll.targets" />
+</Project>

@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- The picture that links to the page show (og:image), 1200 x 630. It is not part of the site: open this file in a window of
+     that size, photograph it, and save the picture beside it as card.png. Previews are often shown 500 pixels wide, so no
+     text here is smaller than 26 pixels. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LazyMcpAsm, link preview</title>
+<style>
+  body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #fff; color: #16233f; font-family: Bahnschrift, sans-serif; }
+  p { margin: 0; position: absolute; left: 64px; top: 46px; font-size: 32px; font-weight: 600; }
+  p span { color: #56637f; font-weight: 400; }
+  h1 { margin: 0; position: absolute; left: 58px; top: 104px; font: 600 106px/.94 Bahnschrift; font-stretch: 75%; letter-spacing: -.012em; }
+  svg { position: absolute; left: 0; top: 342px; }
+  text { font: 400 26px Bahnschrift; }
+  .name { font-weight: 600; font-size: 28px; }
+</style>
+</head>
+<body>
+<p>LazyMcpAsm <span>for Windows, in x86-64 assembly</span></p>
+<h1>MCP servers that start<br>when you call them</h1>
+<svg width="1200" height="288" viewBox="0 0 1200 288">
+  <defs>
+    <pattern id="fine" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#c6ddc2"/></pattern>
+    <pattern id="bold" width="80" height="80" patternUnits="userSpaceOnUse"><path d="M80 0H0V80" fill="none" stroke="#9cc396" stroke-width="1.4"/></pattern>
+  </defs>
+  <rect width="1200" height="288" fill="#e6f1e4"/><rect width="1200" height="288" fill="url(#fine)"/><rect width="1200" height="288" fill="url(#bold)"/>
+  <g fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path stroke="#1f58ad" d="M0 62H150l6-34 8 54 6-26 6 6H262l6-34 8 54 6-26 6 6H640l6-34 8 54 6-26 6 6H960"/>
+    <path stroke="#c62828" stroke-width="4" d="M0 146H176l6-34 8 54 6-26 6 6H288l6-34 8 54 6-26 6 6H666l6-34 8 54 6-26 6 6H838l6-34 8 54 6-26 6 6H960"/>
+    <path stroke="#5b4a7e" d="M688 230l10-22 10 30 10-40 10 58 10-50 10 38 10-46 10 52 10-36 10 26 10-30 10 34 10-24 10 10 10-6 10 8 10-6 10 6 10-8 10 6 10-4 10 6 10-6 10 6 10-4 10 4 12-2"/>
+  </g>
+  <g><path fill="#1f58ad" d="M962 62l22-8v16z"/><path fill="#c62828" d="M962 146l22-8v16z"/><path fill="#5b4a7e" d="M970 230l22-8v16z"/></g>
+  <text class="name" x="1000" y="71" fill="#1f58ad">client</text>
+  <text class="name" x="1000" y="155" fill="#c62828">lazymcp.exe</text>
+  <text class="name" x="1000" y="239" fill="#5b4a7e">MCP server</text>
+  <text x="64" y="239" fill="#5b4a7e">no process until it is needed</text>
+</svg>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    LazyMcp, the C# proxy that LazyMcpAsm took over from in December 2026. It is not shipped: it is the
+    reference the assembly is tested against, class by class (JSON, fingerprint, cache, command line) and as a
+    whole process given the same sessions. A deliberate difference between the two is a test that runs for the
+    assembly only and says why. `dotnet publish -r win-x64` builds the NativeAOT program it was, for
+    measurements side by side.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!--
+      WinExe = GUI subsystem: Windows allocates no console for it, so no conhost.exe rides along with
+      every session's copy. Stdio still works because MCP clients hand over pipe handles
+      (STARTF_USESTDHANDLES), which Console.OpenStandardInput/Output read directly.
+    -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>lazymcp-reference</AssemblyName>
+    <RootNamespace>LazyMcp</RootNamespace>
+    <!-- JobObject's P/Invokes take the address of a blittable struct. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <EventSourceSupport>false</EventSourceSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LazyMcpAsm.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,143 @@
+# CI - builds lazymcp.exe and holds it against everything that can prove it wrong:
+#   build    on two versions of Windows Server; both must produce the same file, byte for byte, which is also the file
+#            that a clone builds and that a release carries
+#   test     the whole suite on both, many of its tests against the C# proxy as well
+#   parity   random sessions, storms, damaged cache files and command lines, played to both programs: the same cases each
+#            time, so that a failure can be repeated; a run by hand plays more of them
+#   servers  five MCP servers from npm, asked directly and through both proxies
+# Actions are pinned by commit.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: Cases per seed in the parity jobs
+        default: "500"
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    outputs:
+      windows-2022: ${{ steps.hash.outputs.windows-2022 }}
+      windows-2025: ${{ steps.hash.outputs.windows-2025 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build lazymcp.exe
+        run: dotnet build src/LazyMcpAsm/LazyMcpAsm.asmproj -c Release
+      - name: Its SHA-256
+        id: hash
+        shell: pwsh
+        run: |
+          $file = Get-Item src/LazyMcpAsm/bin/Release/freestanding/win-x64/lazymcp.exe
+          $hash = (Get-FileHash $file).Hash.ToLowerInvariant()
+          "${{ matrix.os }}=$hash" >> $env:GITHUB_OUTPUT
+          "lazymcp.exe on ${{ matrix.os }}: $($file.Length) bytes, SHA-256 ``$hash``" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.os == 'windows-2025'
+        with:
+          name: lazymcp
+          path: src/LazyMcpAsm/bin/Release/freestanding/win-x64/lazymcp.exe
+          if-no-files-found: error
+
+  same:
+    name: Both machines built the same file
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Compare
+        env:
+          ONE: ${{ needs.build.outputs.windows-2022 }}
+          TWO: ${{ needs.build.outputs.windows-2025 }}
+        run: |
+          echo "$ONE"; echo "$TWO"
+          test -n "$ONE" && test "$ONE" = "$TWO"
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build
+        run: dotnet build LazyMcpAsm.slnx -c Release
+      - name: Test
+        run: dotnet test --solution LazyMcpAsm.slnx -c Release --no-build
+
+  parity:
+    name: Parity, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: storms, method: LazyMcpAsm.Tests.ParityTests.Storms_ComeOutTheSame }
+          - { what: damaged caches, method: LazyMcpAsm.Tests.ParityTests.DamagedCaches_ComeOutTheSame }
+          - { what: command lines, method: LazyMcpAsm.Tests.ParityTests.CommandLines_AreUnderstoodTheSameWay }
+          - { what: sessions, method: LazyMcpAsm.Tests.TwinTests.RandomSessions_GoTheSameWay }
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      LAZYMCP_TWIN_SESSIONS: ${{ inputs.cases || '100' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build
+        run: dotnet build tests/LazyMcpAsm.Tests/LazyMcpAsm.Tests.csproj -c Release
+      - name: Play the same cases to both programs
+        working-directory: tests/LazyMcpAsm.Tests/bin/Release/net10.0
+        run: ./LazyMcpAsm.Tests.exe -method ${{ matrix.method }} -maxThreads 2
+
+  servers:
+    name: Real servers
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Build both proxies
+        run: dotnet build tests/LazyMcpAsm.Tests/LazyMcpAsm.Tests.csproj -c Release
+      - name: Install the servers
+        working-directory: tests/real-servers
+        run: npm ci --no-audit --no-fund
+      - name: Ask them directly and through both proxies
+        working-directory: tests/real-servers
+        run: node real.mjs assembly=../LazyMcpAsm.Tests/bin/Release/net10.0/asm/lazymcp.exe csharp=../LazyMcpAsm.Tests/bin/Release/net10.0/lazymcp-reference.exe

@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="{{_lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{address}}">
+<meta property="og:image" content="{{address}}card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#c62828">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e6f1e4'/%3E%3Cpath d='M3 18h9l3-11 4 17 3-6h7' fill='none' stroke='%23c62828' stroke-width='2.6' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+/* One file: no request leaves this page. The two typefaces are part of Windows, where lazymcp.exe runs: Bahnschrift, the
+   lettering of instruments, and Sitka, drawn for reading on screens. Elsewhere their nearest relatives step in. */
+:root {
+  color-scheme: light;
+  --page: #ffffff; --ink: #16233f; --soft: #56637f; --rule: #d6dce7; --code: #f2f5f9;
+  --chart: #e6f1e4; --grid: #c6ddc2; --grid-strong: #9cc396;
+  --proxy: #c62828; --client: #1f58ad; --server: #5b4a7e;
+  --comment: #5f7a5c; --string: #8a4b12; --number: #1f58ad; --keyword: #7a2f8f; --name: #0f6a6a;
+  --plate: Bahnschrift, "DIN Alternate", "DIN 2014", Barlow, "Arial Narrow", sans-serif;
+  --text: "Sitka Text", Sitka, Charter, "Bitstream Charter", Georgia, serif;
+  --mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #101828; --ink: #dfe6f2; --soft: #9aa7c0; --rule: #2b3752; --code: #18233a;
+    --chart: #15261e; --grid: #213a2e; --grid-strong: #335a47;
+    --proxy: #ff7a6e; --client: #86b4ff; --server: #c8b6ee;
+    --comment: #8fae8b; --string: #e6b27c; --number: #86b4ff; --keyword: #d9a0ec; --name: #7fd0cf;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 1.5rem; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 1.0625rem/1.65 var(--text); font-variant-numeric: lining-nums; overflow-wrap: break-word; }
+a { color: inherit; text-decoration-color: var(--proxy); text-decoration-thickness: .09em; text-underline-offset: .2em; }
+a:hover { color: var(--proxy); }
+:focus-visible { outline: 3px solid var(--client); outline-offset: 3px; }
+
+.top, .lead, .controls, .body { width: min(100% - 2.5rem, 76rem); margin-inline: auto; }
+.top { display: flex; flex-wrap: wrap; gap: .4rem 1.6rem; align-items: baseline; padding-block: 1.4rem .4rem; font: 400 1rem/1.4 var(--plate); }
+.top strong { font-weight: 600; margin-right: auto; }
+h1 { width: min(100% - 2.5rem, 76rem); margin: 2.4rem auto 1.2rem; max-width: 76rem; font: 600 clamp(2.9rem, 9.4vw, 7.2rem)/.92 var(--plate); font-stretch: 75%; letter-spacing: -.012em; text-wrap: balance; }
+.lead p { max-width: 41rem; margin: 0 0 1.9rem; font-size: 1.22rem; line-height: 1.55; }
+
+/* The recorder. The canvas is drawn only while something happens on it (see the script). */
+.strip { display: block; width: 100%; height: 19rem; background: var(--chart); border-block: 1px solid var(--grid-strong); }
+.controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem 3rem; padding-block: 1.1rem 3.4rem; font-family: var(--plate); }
+.keys { display: flex; flex-wrap: wrap; gap: .55rem; align-content: start; }
+.keys button { font: 500 1rem/1 var(--plate); color: var(--ink); background: var(--page); border: 1.5px solid var(--ink); border-radius: .3rem; padding: .7rem .85rem .62rem; cursor: pointer; }
+.keys button:hover:not(:disabled) { background: var(--ink); color: var(--page); }
+.keys button:disabled { color: var(--soft); border-color: var(--rule); cursor: default; }
+.state { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: .1rem 1rem; align-content: start; font-size: 1.02rem; line-height: 1.5; }
+.state dt { font-weight: 600; } .state dd { margin: 0; color: var(--soft); }
+.state .p { color: var(--proxy); } .state .s { color: var(--server); }
+.said { grid-column: 2; margin: 0; padding: 0; list-style: none; font: 400 .84rem/1.6 var(--mono); color: var(--soft); min-height: 6.4em; }
+
+/* The list of contents is the pen's paper turned upright: a flat line with one deflection, where the reader is. */
+.body { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); gap: 0 4.5rem; align-items: start; padding-bottom: 6rem; }
+.contents { position: sticky; top: 1.5rem; font: 400 1rem/1.3 var(--plate); }
+.contents ol { margin: 0; padding: 0; list-style: none; }
+.contents a { display: block; padding: .36rem 0 .36rem 1.7rem; text-decoration: none; background: linear-gradient(var(--rule), var(--rule)) .45rem 0 / 1.5px 100% no-repeat; }
+.contents a[aria-current] { color: var(--proxy); font-weight: 600; background: none; position: relative; }
+.contents svg { position: absolute; left: 0; top: 0; width: 1.6rem; height: 100%; fill: none; stroke: var(--proxy); stroke-width: 1.7; overflow: visible; }
+
+article h2 { margin: 3.6rem 0 1rem; font: 600 2.05rem/1.08 var(--plate); font-stretch: 87%; text-wrap: balance; }
+article h2:first-child { margin-top: 0; }
+article h2 a { text-decoration: none; }
+article h3 { margin: 2.2rem 0 .5rem; font: 600 1.28rem/1.25 var(--plate); }
+article p, article ul, article ol, article pre, article .wide { margin: 0 0 1.15rem; }
+article p, article ul, article ol { max-width: 43rem; }
+article li { margin-bottom: .35rem; }
+article ul { padding-left: 1.15rem; } article ol { padding-left: 1.4rem; }
+code { font: .87em/1.5 var(--mono); }
+:not(pre) > code { background: var(--code); padding: .1em .32em; border-radius: .2em; }
+pre { background: var(--code); padding: .95rem 1.1rem; overflow-x: auto; border-radius: .3rem; font: .86rem/1.55 var(--mono); }
+pre code { font: inherit; }
+.c { color: var(--comment); } .s { color: var(--string); } .n { color: var(--number); } .k { color: var(--keyword); } .v { color: var(--name); }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font: 400 1rem/1.45 var(--plate); }
+th { text-align: left; font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+th, td { padding: .5rem 1.1rem .45rem 0; vertical-align: top; }
+td { border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+.NOTE, .WARNING { border-left: 3px solid var(--proxy); padding: .1rem 0 .1rem 1.1rem; margin: 0 0 1.15rem; }
+.NOTE h5, .WARNING h5 { display: none; }
+.NOTE p:last-child, .WARNING p:last-child { margin: 0; }
+footer { border-top: 1px solid var(--rule); font: 400 .98rem/1.6 var(--plate); color: var(--soft); padding: 1.4rem 1.25rem 2.4rem; text-align: center; }
+
+@media (max-width: 60rem) {
+  .body, .controls { grid-template-columns: minmax(0, 1fr); }
+  .said { grid-column: 1; }
+  .contents { position: static; margin-bottom: 2.6rem; }
+  .contents ol { columns: 2; column-gap: 1.2rem; }
+  .contents a, .contents a[aria-current] { padding-left: 0; background: none; color: inherit; font-weight: 400; text-decoration: underline; text-decoration-color: var(--rule); }
+  .contents svg { display: none; }
+}
+@media (max-width: 34rem) { .strip { height: 15rem; } .lead p { font-size: 1.12rem; } .contents ol { columns: 1; } table { min-width: 33rem; } }
+@media print { .strip, .controls, .contents { display: none; } .body { display: block; } }
+</style>
+</head>
+<body>
+<header class="top"><strong>LazyMcpAsm</strong> <a href="{{repository}}/releases/latest">Download</a> <a href="{{repository}}">Source on GitHub</a></header>
+<h1>{{headline}}</h1>
+<div class="lead"><p>{{lead}}</p></div>
+
+<canvas class="strip" id="strip" role="img" aria-label="A chart recorder with three pens: the client, lazymcp.exe and the MCP server. The list below the chart says in words what it draws."></canvas>
+<section class="controls" aria-label="Operate the recorder">
+  <div class="keys">
+    <button type="button" data-do="open">Open a session</button>
+    <button type="button" data-do="list">List the tools</button>
+    <button type="button" data-do="call">Call a tool</button>
+    <button type="button" data-do="leave">Leave it alone for 15 minutes</button>
+    <button type="button" data-do="kill">Kill lazymcp.exe</button>
+  </div>
+  <dl class="state">
+    <dt class="p">lazymcp.exe</dt><dd id="proxy-state"></dd>
+    <dt class="s">MCP server</dt><dd id="server-state"></dd>
+  </dl>
+  <ol class="said" id="said" aria-live="polite"></ol>
+</section>
+
+<div class="body">
+  <nav class="contents" aria-label="Contents"><ol>{{#nav}}<li><a href="#{{id}}">{{title}}</a></li>{{/nav}}</ol></nav>
+  <article>
+{{{conceptual}}}
+  </article>
+</div>
+<footer>{{footer}}</footer>
+
+<script>
+'use strict';
+// The recorder. Like the program it shows, it sleeps: there is no timer and no animation loop, only the frames that draw
+// what a pressed button did. How long it slept is worked out when it is woken, and printed on the paper.
+(() => {
+  const cost = { waiting: '{{waiting}}', running: '{{running}}', server: '{{server}}', start: '{{start}}', wake: '{{wake}}' };
+  const canvas = document.getElementById('strip');
+  const said = document.getElementById('said');
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const GAP = 26;                                  // chart units between two things that happen one after the other
+  const pens = { client: { at: .2, points: [] }, proxy: { at: .5, points: [] }, server: { at: .8, points: [] } };
+  const notes = [];                                // words on the paper: { x, pen, text, side }
+  const breaks = [];                               // places where the paper stood still: { x, text }
+  let head = 0, clear = 0, drawn = 0, slept = Date.now(), frame = 0;
+  let session = false, server = false, alive = true;
+
+  /** A value from the page's colours and typefaces. */
+  const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+  const lettering = (weight, size) => `${weight} ${size}px ${token('plate')}`;
+
+  /** Sets a pen down (or lifts it, for null) at a chart position. y runs from -1 to 1, up is negative. */
+  const put = (pen, x, y) => pens[pen].points.push([x, y]);
+
+  /** One deflection of a pen: awake for a moment. Returns where it ends. */
+  function blip(pen, x, height = 1) {
+    put(pen, x, 0); put(pen, x + 3, -height); put(pen, x + 7, height * .55); put(pen, x + 10, -height * .18); put(pen, x + 13, 0);
+    return x + 13;
+  }
+
+  /** A server at work, or one that only sits there: Node wakes up all the time. */
+  function busy(from, to, height) {
+    let seed = from * 7919 + to;                   // the same drawing again after a resize
+    for (let x = from; x < to; x += 5) {
+      seed = (seed * 16807) % 2147483647;
+      put('server', x, (seed / 2147483647 - .5) * 2 * height);
+    }
+  }
+
+  const ruler = canvas.getContext('2d');
+
+  /** Writes beside a pen's line (side -1 above, 1 below) and keeps the paper free as far as the words reach. */
+  function write(x, pen, text, side = -1) {
+    ruler.font = lettering(400, 14);
+    notes.push({ x, pen, text, side });
+    clear = Math.max(clear, x + ruler.measureText(text).width + 18);
+  }
+
+  /** Says in words what was drawn, as the proxy's log would. */
+  function say(...lines) {
+    said.replaceChildren(...lines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
+  }
+
+  /** How long nothing happened, for the paper. */
+  function rest(milliseconds) {
+    const seconds = Math.round(milliseconds / 1000);
+    return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  }
+
+  /** The paper stood still while this page slept: a gap with the time that passed, unless it was a mere moment. */
+  function wake() {
+    const passed = Date.now() - slept;
+    head = Math.max(head, clear);
+    if (passed >= 4000) { breaks.push({ x: head + 42, text: `asleep ${rest(passed)}` }); head += 84; }
+  }
+
+  const does = {
+    open() {
+      if (!alive) { alive = true; put('proxy', head, null); put('client', head, null); }
+      session = true;
+      const x = head + GAP;
+      blip('client', x); write(x, 'client', 'initialize');
+      blip('proxy', x + 14); write(x + 14, 'proxy', `answered from the cache in ${cost.wake}`, 1);
+      blip('client', x + 62); write(x + 62, 'client', 'tools/list');
+      blip('proxy', x + 76);
+      head = x + 230;
+      say('initialize: answered from the cache', 'tools/list: answered from the cache', 'nothing was started, so nothing is in the log');
+    },
+    list() {
+      const x = head + GAP;
+      blip('client', x); write(x, 'client', 'tools/list');
+      blip('proxy', x + 14); write(x + 14, 'proxy', server ? 'passed on' : 'from the cache', 1);
+      if (server) { busy(head, x + 24, .16); busy(x + 24, x + 44, .8); busy(x + 44, x + 150, .16); blip('proxy', x + 50); }
+      head = x + 150;
+      say(server ? 'tools/list: the server runs, so it answers, and the cache takes note' : 'tools/list: answered from the cache');
+    },
+    call() {
+      const x = head + GAP, first = !server;
+      blip('client', x); write(x, 'client', 'tools/call');
+      blip('proxy', x + 14);
+      if (first) {
+        server = true;
+        put('server', x + 24, null); busy(x + 24, x + 118, 1); write(x + 24, 'server', `starts in ${cost.start}`, 1);
+        blip('proxy', x + 122, .7); busy(x + 118, x + 136, .3); busy(x + 136, x + 160, .8);
+        blip('proxy', x + 166); busy(x + 160, x + 290, .16); write(x + 166, 'proxy', 'handshake, then the call', 1);
+        head = x + 290;
+        say('backend pid 4242 started (on demand: tools/call)', 'the client’s own handshake is repeated to it, then the call goes through', 'the answer is passed on as it came, byte for byte');
+      } else {
+        busy(head, x + 24, .16); busy(x + 24, x + 56, .8); blip('proxy', x + 62); busy(x + 56, x + 170, .16);
+        head = x + 170;
+        say('tools/call: passed on, and the answer passed back');
+      }
+    },
+    leave() {
+      if (server) {
+        busy(head, head + 60, .16);
+        breaks.push({ x: head + 106, text: '15 minutes' });
+        put('server', head + 60, null); put('server', head + 152, null);
+        busy(head + 152, head + 200, .16); blip('proxy', head + 196); put('server', head + 206, 0); put('server', head + 207, null);
+        write(head + 196, 'server', 'stopped, its memory is free again', 1);
+        head += 300; server = false;
+        say('backend pid 4242 idle for 15 min: stopping it (it restarts on the next call)');
+      } else {
+        breaks.push({ x: head + 56, text: '15 minutes' }); head += 140;
+        say('nothing happened, so there is nothing to say');
+      }
+    },
+    kill() {
+      const both = server, x = head + 40;
+      if (both) busy(head, x, .16);
+      put('proxy', x, 0); put('proxy', x + 2, -1); put('proxy', x + 3, null);
+      put('server', x + 3, null);
+      write(x, 'proxy', both ? 'killed, and the server ends with it' : 'killed; there is no server that could stay behind', 1);
+      head = x + 210; alive = session = server = false;
+      say(both ? 'the server runs in a job object of lazymcp.exe: when that goes, Windows ends the server' : 'the client sees a closed pipe, and nothing else is left');
+    },
+  };
+
+  /** Draws the last piece of paper that fits, up to the chart position `to`, where the pens stand. */
+  function draw(to) {
+    const ratio = devicePixelRatio || 1, width = canvas.clientWidth, height = canvas.clientHeight;
+    if (canvas.width !== Math.round(width * ratio)) canvas.width = Math.round(width * ratio);
+    if (canvas.height !== Math.round(height * ratio)) canvas.height = Math.round(height * ratio);
+    const paint = ruler, colour = token;
+    const nib = Math.min(width * .84, width - 122), place = (x) => nib - (to - x); // the pens' names need 122 px
+    paint.setTransform(ratio, 0, 0, ratio, 0, 0);
+    paint.clearRect(0, 0, width, height);
+
+    // the paper's printed grid moves with it
+    for (const [step, name] of [[10, 'grid'], [50, 'grid-strong']]) {
+      paint.strokeStyle = colour(name); paint.lineWidth = step === 50 ? .8 : .5; paint.beginPath();
+      for (let x = place(Math.ceil((to - nib) / step) * step); x < width; x += step) { paint.moveTo(x, 0); paint.lineTo(x, height); }
+      for (let y = height / 2 % step; y < height; y += step) { paint.moveTo(0, y); paint.lineTo(width, y); }
+      paint.stroke();
+    }
+
+    const swing = height * .115;
+    paint.lineJoin = 'round'; paint.lineCap = 'round';
+    for (const [name, pen] of Object.entries(pens)) {
+      const middle = height * pen.at, on = name !== 'server' ? true : false;
+      paint.strokeStyle = paint.fillStyle = colour(name); paint.lineWidth = name === 'proxy' ? 2.2 : 1.6;
+      paint.beginPath();
+      let down = on, last = [to - nib - 50, 0];
+      if (down) paint.moveTo(place(last[0]), middle);
+      for (const [x, y] of pen.points) {
+        if (x > to) break;
+        if (y === null) { if (down && last[0] < x && name !== 'server') paint.lineTo(place(x), middle); down = name !== 'server' && !down; if (down) paint.moveTo(place(x), middle); last = [x, null]; continue; }
+        if (!down) { paint.moveTo(place(x), middle + y * swing); down = true; } else {
+          if (last[1] === 0 && y === 0) paint.lineTo(place(x), middle); else paint.lineTo(place(x), middle + y * swing);
+        }
+        last = [x, y];
+      }
+      const resting = down && (name !== 'server' || server || last[0] >= to);
+      if (resting && (name !== 'server' || last[1] !== 0)) paint.lineTo(nib, middle + (last[1] && last[0] > to - 5 ? last[1] * swing : 0));
+      paint.stroke();
+      if (resting) { paint.beginPath(); paint.moveTo(nib, middle); paint.lineTo(nib + 15, middle - 5); paint.lineTo(nib + 15, middle + 5); paint.fill(); }
+      paint.font = lettering(600, 15);
+      paint.fillText({ client: 'client', proxy: 'lazymcp.exe', server: 'MCP server' }[name], nib + 24, middle + 5);
+    }
+
+    paint.font = lettering(400, 14);
+    for (const { x, pen, text, side } of notes) {
+      if (x > to || place(x) < -300) continue;
+      paint.fillStyle = colour(pen);
+      paint.fillText(text, place(x), height * pens[pen].at + (side < 0 ? -swing - 8 : swing + 16));
+    }
+    paint.textAlign = 'center';
+    for (const { x, text } of breaks) {
+      if (x - 40 > to || place(x) < -100) continue;
+      paint.fillStyle = colour('chart'); paint.fillRect(place(x) - 38, 0, 76, height);
+      paint.strokeStyle = colour('grid-strong'); paint.lineWidth = 1.2; paint.beginPath();
+      for (const edge of [-38, 38]) { paint.moveTo(place(x) + edge, 0); for (let y = 0; y <= height; y += 9) paint.lineTo(place(x) + edge + (y / 9 % 2 ? 3 : -3), y); }
+      paint.stroke();
+      paint.fillStyle = colour('ink'); paint.font = lettering(500, 14);
+      const words = text.split(/ (?=\d)/); // "asleep 1 min 23 s" on two lines
+      const lines = words.length > 1 ? [words[0], words.slice(1).join(' ')] : text.split(' ').length > 1 ? text.split(' ') : [text];
+      lines.forEach((line, i) => paint.fillText(line, place(x), height / 2 - (lines.length - 1) * 9 + i * 18 + 5));
+    }
+    paint.textAlign = 'start';
+  }
+
+  /** Lets the paper run to where the pens have to go, then stops for good. */
+  function run() {
+    cancelAnimationFrame(frame);
+    if (still.matches || document.hidden) { drawn = head; draw(drawn); return; }
+    let before = performance.now();
+    const step = (now) => {
+      drawn = Math.min(head, drawn + (now - before) * .34); before = now;
+      draw(drawn);
+      if (drawn < head) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+  }
+
+  /** Shows what exists now, and which buttons make sense. */
+  function show() {
+    document.getElementById('proxy-state').textContent = !alive ? 'not running' : server ? `two threads, ${cost.running}` : `one thread, asleep, ${cost.waiting}`;
+    document.getElementById('server-state').textContent = server ? `running, ${cost.server}` : 'not running, 0 MB';
+    for (const button of document.querySelectorAll('.keys button')) {
+      const what = button.dataset.do;
+      button.disabled = what === 'open' ? session : !session;
+    }
+  }
+
+  document.querySelector('.keys').addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button || button.disabled) return;
+    wake(); does[button.dataset.do](); show(); run(); slept = Date.now();
+    if (button.disabled) document.querySelector('.keys button:not(:disabled)').focus({ preventScroll: true });
+  });
+  new ResizeObserver(() => { if (drawn >= head) draw(drawn); }).observe(canvas);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => draw(drawn));
+  does.open(); show(); run(); slept = Date.now();
+})();
+
+// The list of contents: marks the section that is being read. An observer, so nothing runs while nobody scrolls.
+(() => {
+  const links = new Map([...document.querySelectorAll('.contents a')].map((link) => [link.hash.slice(1), link]));
+  const deflection = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  deflection.setAttribute('viewBox', '0 0 26 32'); deflection.setAttribute('preserveAspectRatio', 'none'); deflection.setAttribute('aria-hidden', 'true');
+  deflection.innerHTML = '<path d="M7.5 0v9L23 13 1 18l9 3-2.5 3v8"/>';
+  const heads = [...document.querySelectorAll('article h2')];
+
+  /** Puts the deflection at the last heading above the middle of the window. */
+  function mark() {
+    const now = heads.filter((head) => head.getBoundingClientRect().top < innerHeight * .4).at(-1) ?? heads[0];
+    for (const [id, link] of links) {
+      if (id === now.id) { link.setAttribute('aria-current', 'true'); link.append(deflection); } else link.removeAttribute('aria-current');
+    }
+  }
+
+  const watcher = new IntersectionObserver(mark, { rootMargin: '0px 0px -60% 0px', threshold: [0, 1] });
+  heads.forEach((head) => watcher.observe(head));
+})();
+</script>
+</body>
+</html>

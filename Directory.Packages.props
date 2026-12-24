@@ -1,0 +1,11 @@
+<Project>
+  <!-- Central package management: every PackageReference takes its version from here. lazymcp.exe itself has none; its
+       SDK, assembler and linker are pinned in its project file. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Tests (Microsoft.Testing.Platform runner, see global.json). -->
+    <PackageVersion Include="xunit.v3" Version="4.0.1" />
+  </ItemGroup>
+</Project>

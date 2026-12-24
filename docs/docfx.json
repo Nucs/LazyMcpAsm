@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "build": {
+    "content": [ { "files": [ "index.md" ] } ],
+    "output": "_site",
+    "template": [ "template" ],
+    "globalMetadata": { "_lang": "en" }
+  }
+}

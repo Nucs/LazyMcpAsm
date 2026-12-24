@@ -1,0 +1,13 @@
+; ntdll.def - the functions of ntdll.dll that lazymcp imports directly; nt.asm says why. ntdll.targets makes the
+; import library from this list. Every name must be in every supported Windows (10 and newer), because a missing import
+; keeps the program from starting: what a newer Windows added is looked up at run time instead (ntdll_function).
+LIBRARY ntdll.dll
+EXPORTS
+    NtClose
+    NtOpenFile
+    NtQueryInformationFile
+    NtReadFile
+    NtSetInformationFile
+    NtWaitForSingleObject
+    NtWriteFile
+    RtlNtStatusToDosError

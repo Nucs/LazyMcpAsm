@@ -1,0 +1,25 @@
+Intel(R) Xeon(R) Platinum 8269CY CPU @ 2.50GHz, Microsoft Windows 10.0.26200, 2026-12-25
+200 starts of each program; 10 copies of each left alone for 90 s, then watched for 60 s
+the server: C:/node/node.exe C:/qa/real/node_modules/@modelcontextprotocol/server-everything/dist/index.js
+
+|  | csharp | assembly | floor |
+|---|---|---|---|
+| private memory, committed | 4,112 KB | 448 KB | 452 KB |
+| private memory in RAM | 1,260 KB | 16 KB | 256 KB |
+| working set, shared pages included | 8,276 KB | 44 KB | 2,980 KB |
+| threads / handles | 3 / 175 | 1 / 51 | 1 / 51 |
+| context switches in 60 s, all copies | -2 | 0 | 0 |
+| CPU cycles in 60 s, all copies | 3,515,794 | 0 | 0 |
+| after 12 minutes: committed | 4,116 KB | 456 KB | 452 KB |
+| after 12 minutes: private in RAM | 1,292 KB | 56 KB | 260 KB |
+| after 12 minutes: CPU cycles since, per copy | 6,923,347 | 4,257,010 | 1,926,865 |
+| start: CreateProcess returns | 2.53 ms (2.40) | 2.56 ms (2.34) | 2.54 ms (2.41) |
+| start: first answer | 20.66 ms (20.04) | 5.59 ms (5.28) | 5.30 ms (5.06) |
+| start: tool list | 20.69 ms (20.07) | 5.59 ms (5.28) | 5.30 ms (5.06) |
+| answer after minutes of sleep | 1.96 ms (1.69) | 0.91 ms (0.83) | 0.26 ms (0.21) |
+| answer when just awake | 0.32 ms (0.24) | 0.50 ms (0.36) | 0.06 ms (0.05) |
+| first tool call, with the server's start | 545.98 ms (481.59) | 574.06 ms (509.29) | - |
+| committed by the proxy while its server runs | 4,548 KB | 652 KB | - |
+| committed by the server | 51,024 KB | 51,024 KB | - |
+| working set of the server | 68,608 KB | 68,564 KB | - |
+| program file | 2,198,016 bytes | 37,888 bytes | 2,048 bytes |

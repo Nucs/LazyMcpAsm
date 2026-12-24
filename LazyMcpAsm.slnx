@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LazyMcpAsm/LazyMcpAsm.asmproj" Type="13B669BE-BB05-4DDF-9536-439F39A36129" />
+  </Folder>
+  <Folder Name="/reference/">
+    <Project Path="reference/LazyMcp/LazyMcp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LazyMcpAsm.FakeServer/LazyMcpAsm.FakeServer.csproj" />
+    <Project Path="tests/LazyMcpAsm.Floor/LazyMcpAsm.Floor.asmproj" Type="13B669BE-BB05-4DDF-9536-439F39A36129" />
+    <Project Path="tests/LazyMcpAsm.Native/LazyMcpAsm.Native.asmproj" Type="13B669BE-BB05-4DDF-9536-439F39A36129" />
+    <Project Path="tests/LazyMcpAsm.Tests/LazyMcpAsm.Tests.csproj" />
+  </Folder>
+</Solution>

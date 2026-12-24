@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A small MCP server whose behavior the tests choose, by tool name and by switch: it answers, hangs,
+    crashes, floods, asks back or refuses to leave. It runs as a real process behind the real proxy, which
+    is the only way to test pipes, jobs and exits. See Program.cs for the list.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>fake-server</AssemblyName>
+    <RootNamespace>LazyMcpAsm.FakeServer</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Dozens start during a test run, each for a moment: startup time is what counts. -->
+    <TieredPGO>false</TieredPGO>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <AutoreleasePoolSupport>false</AutoreleasePoolSupport>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,23 @@
+5 performers on stage; 120 s for the hall to settle
+recorded 273 s from 00:27:13: 64,475 switches in the hall, 0 events lost
+server                      8 switches      2.427 ms of processor time   11 threads    34.76 MB private  encore after 17.90 ms, 13 switches
+    at   13.012 s: 1 switches, 0.501 ms, woken by the clock
+    at  179.053 s: 7 switches, 1.926 ms, woken by the clock, itself
+first                      17 switches      3.172 ms of processor time    5 threads     4.09 MB private  encore after 1.92 ms, 6 switches
+    at   13.493 s: 4 switches, 0.992 ms, woken by the clock
+    at   29.522 s: 1 switches, 0.170 ms, woken by the clock
+    at   59.525 s: 1 switches, 0.107 ms, woken by the clock
+    at   89.522 s: 1 switches, 0.126 ms, woken by the clock
+    at  119.530 s: 1 switches, 0.053 ms, woken by the clock
+    at  149.531 s: 1 switches, 0.047 ms, woken by the clock
+    at  179.494 s: 1 switches, 0.271 ms, woken by the clock
+    at  179.513 s: 4 switches, 0.941 ms, woken by the clock
+    at  209.523 s: 1 switches, 0.382 ms, woken by the clock
+    at  239.523 s: 1 switches, 0.039 ms, woken by the clock
+    at  269.525 s: 1 switches, 0.044 ms, woken by the clock
+second                      4 switches      1.037 ms of processor time    5 threads     4.09 MB private  encore after 2.18 ms, 6 switches
+    at  179.545 s: 4 switches, 1.037 ms, woken by the clock
+assembly                    1 switches      0.424 ms of processor time    2 threads     0.47 MB private  encore after 1.50 ms, 5 switches
+    at  179.577 s: 1 switches, 0.424 ms, woken by the clock
+floor                       1 switches      0.308 ms of processor time    2 threads     0.47 MB private  encore after 0.00 ms, 0 switches
+    at  179.593 s: 1 switches, 0.308 ms, woken by the clock

@@ -1,0 +1,13 @@
+{
+  "name": "lazymcpasm-real-servers",
+  "private": true,
+  "description": "Real MCP servers for real.mjs; nothing here is part of lazymcp.exe",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/server-everything": "2.4.1",
+    "@modelcontextprotocol/server-filesystem": "2.4.2",
+    "@modelcontextprotocol/server-memory": "2.2.3",
+    "@modelcontextprotocol/server-sequential-thinking": "2.2.1",
+    "chrome-devtools-mcp": "1.15.0"
+  }
+}

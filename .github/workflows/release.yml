@@ -1,0 +1,67 @@
+# Release - pushing a tag vX.Y.Z publishes lazymcp.exe:
+#   ci       the whole CI workflow on the tagged commit; its build is the file that is released
+#   release  checks that tag, project version and CHANGELOG agree, attests the file's origin
+#            (gh attestation verify lazymcp.exe --repo Nucs/LazyMcpAsm) and creates the GitHub release with the
+#            version's CHANGELOG section as its notes
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write # signs the attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A tag that disagrees with the project would release a program that gives another version than its release.
+      - name: Tag, version and changelog agree
+        id: notes
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          project="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)"
+          if [ "$version" != "$project" ]; then
+            echo "::error::the tag says $version, Directory.Build.props says $project"; exit 1
+          fi
+          awk -v head="## $version" 'index($0, "## ") == 1 { on = index($0, head) == 1; next } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md has no section '## $version'"; exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lazymcp
+          path: file
+
+      # install.ps1 reads the checksum file; people read the notes.
+      - name: Write down its SHA-256
+        working-directory: file
+        run: |
+          sha256sum lazymcp.exe | tee lazymcp.exe.sha256
+          printf '\nSHA-256 of `lazymcp.exe`: `%s`. A build of this tag on your own machine gives the same file.\n' "$(cut -d' ' -f1 lazymcp.exe.sha256)" >> "$RUNNER_TEMP/notes.md"
+
+      - name: Attest where the file comes from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: file/lazymcp.exe
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" file/lazymcp.exe file/lazymcp.exe.sha256 --repo "$GITHUB_REPOSITORY" --title "LazyMcpAsm ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

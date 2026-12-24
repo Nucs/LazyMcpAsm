@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Tests of the proxy. Three kinds:
+      - of the assembly's functions, called through LazyMcpAsm.Native, against .NET's own implementations;
+      - of lazymcp.exe as a process, with LazyMcpAsm.FakeServer behind it; most run for the C# reference too,
+        which shows that the test itself is right;
+      - of the reference's classes, as before.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- xunit v3 test projects are executables (they host their own runner). -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>LazyMcpAsm.Tests</RootNamespace>
+    <!-- Pointers into the assembly's functions. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- Runs on Microsoft.Testing.Platform (opted in via global.json); no VSTest adapter needed. -->
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\reference\LazyMcp\LazyMcp.csproj" />
+    <!-- The assembly as a library (with generated bindings), and the program itself. -->
+    <ProjectReference Include="..\LazyMcpAsm.Native\LazyMcpAsm.Native.asmproj" BinariesCopyPath="AppFolder" />
+    <AsmBindings Include="lazymcp-native" Namespace="LazyMcpAsm.Native" />
+    <ProjectReference Include="..\..\src\LazyMcpAsm\LazyMcpAsm.asmproj" BinariesCopyPath="asm" />
+    <!-- A program that does nothing, beside it: what a launch costs at least. -->
+    <ProjectReference Include="..\LazyMcpAsm.Floor\LazyMcpAsm.Floor.asmproj" BinariesCopyPath="asm" />
+    <!-- Only its program is needed: the tests start it, they never call into it. -->
+    <ProjectReference Include="..\LazyMcpAsm.FakeServer\LazyMcpAsm.FakeServer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <!-- The C# proxy's namespace: it is the reference most tests also run against. -->
+    <Using Include="LazyMcp" />
+    <!-- Every test in parallel, eight at a time: most of them wait for processes. Those in the collection
+         "alone" (RawProcess.cs) still run one by one, after the others. -->
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
