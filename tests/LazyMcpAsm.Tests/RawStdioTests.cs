@@ -209,6 +209,13 @@ public sealed class RawStdioTests : ProxyTest
     /// <returns>False when Windows visited the empty program meanwhile; then nothing was checked but the sessions' end.</returns>
     private bool WaitAndWatch(string[] command, int round)
     {
+        // The empty program comes first: no visit to one of the others can then have escaped it.
+        using var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        using var empty = RawProcess.Start(LaunchCostTests.Floor, [], input.ClientSafePipeHandle, output.ClientSafePipeHandle);
+        input.DisposeLocalCopyOfClientHandle(); // so that it ends with this round
+        output.DisposeLocalCopyOfClientHandle(); // and nothing that starts after it inherits its pipe
+
         using var fresh = new ProxySession(Proxy.Assembly, Folder, command);
         fresh.Initialize();
         fresh.Request("1", "tools/list");
@@ -220,10 +227,6 @@ public sealed class RawStdioTests : ProxyTest
         using var running = new ProxySession(Proxy.Assembly, Folder, command);
         running.Initialize();
         Assert.Equal("echo:x", running.Call("1", "x"));
-        using var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
-        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-        using var empty = RawProcess.Start(LaunchCostTests.Floor, [], input.ClientSafePipeHandle, output.ClientSafePipeHandle);
-        input.DisposeLocalCopyOfClientHandle(); // so that it ends with this round
         Thread.Sleep(1500); // the companions of a start: closing handles, giving pages back
 
         var before = RawProcess.Snapshot();
