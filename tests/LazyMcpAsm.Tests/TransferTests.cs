@@ -187,7 +187,7 @@ public sealed class TransferTests : ProxyTest
         session.Process.StandardOutput.Close(); // both its ends, as a killed client's
         session.Process.StandardInput.Close();
         Assert.True(session.Process.WaitForExit(10_000));
-        Assert.False(ProxySession.Runs(Folder.ServerIds()[0]));
+        Assert.False(Folder.Servers()[0].Runs());
         if (proxy == Proxy.Assembly)
         {
             Assert.Contains(Folder.Events(), e => e.StartsWith("client output closed: ", StringComparison.Ordinal)); // the reference may not get to it

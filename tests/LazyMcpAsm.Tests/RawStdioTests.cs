@@ -64,7 +64,7 @@ public sealed class RawStdioTests : ProxyTest
             Assert.Equal(0, process.ExitCode);
         }
 
-        Assert.False(ProxySession.Runs(Folder.ServerIds()[0]));
+        Assert.False(Folder.Servers()[0].Runs());
     }
 
     /// <summary>Files work, too, which makes a session easy to repeat from a shell.</summary>
@@ -138,10 +138,10 @@ public sealed class RawStdioTests : ProxyTest
 
         Assert.Equal("echo:x", session.Call("1", "x"));
         Assert.DoesNotContain(Folder.Events(), e => e.Contains("job object unavailable"));
-        var server = Folder.ServerIds()[0];
+        var server = Folder.Servers()[0];
         session.Process.Kill();
         Assert.Throws<EndOfStreamException>(session.Next);
-        Assert.True(ProxySession.Leaves(server));
+        Assert.True(server.Leaves());
     }
 
     /// <summary>
@@ -167,13 +167,13 @@ public sealed class RawStdioTests : ProxyTest
 
             using var reader = new StreamReader(output, Encoding.UTF8, false, 1024, leaveOpen: true);
             Assert.Equal("echo:x", ProxySession.TextOf(reader.ReadLine()!));
-            var server = Folder.ServerIds()[0];
+            var server = Folder.Servers()[0];
             probe.DisposeLocalCopyOfClientHandle(); // the only other copy would be the server's
             Assert.Equal(-1, probe.ReadByte());
-            Assert.True(ProxySession.Runs(server));
+            Assert.True(server.Runs());
 
             Exports.NativeSessionEnd();
-            Assert.False(ProxySession.Runs(server)); // it is told to leave as usual
+            Assert.False(server.Runs()); // it is told to leave as usual
         }
 
         Assert.Contains(Folder.Events(), e => e.StartsWith("backend pid N: job object unavailable (", StringComparison.Ordinal) && e.EndsWith("); it may outlive a killed proxy", StringComparison.Ordinal));
@@ -197,7 +197,7 @@ public sealed class RawStdioTests : ProxyTest
         stopped.Initialize();
         Assert.Equal("echo:x", stopped.Call("1", "x"));
         Folder.WaitForEvent("idle for");
-        Assert.True(ProxySession.Leaves(Folder.ServerIds()[0]));
+        Assert.True(Folder.Servers()[0].Leaves());
         using var running = new ProxySession(Proxy.Assembly, Folder, command);
         running.Initialize();
         Assert.Equal("echo:x", running.Call("1", "x"));

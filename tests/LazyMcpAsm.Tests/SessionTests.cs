@@ -203,7 +203,7 @@ public sealed class SessionTests : ProxyTest
         AssertError(session.Request("3", "tools/call", ProxySession.ToolCall("z")), 3, -32603, "lazymcp: the MCP server rejected the initialize handshake");
         Assert.Equal(0, session.End());
 
-        Assert.Equal(2, Folder.ServerIds().Length);
+        Assert.Equal(2, Folder.Servers().Length);
         Assert.Equal(2, Folder.Events().Count(e => e.StartsWith("backend rejected the initialize handshake: {\"jsonrpc\"", StringComparison.Ordinal) && e.Contains("go away")));
         Assert.All(Folder.Received(), lines => Assert.Single(lines)); // the calls never reached it
     }

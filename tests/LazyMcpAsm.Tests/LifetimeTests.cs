@@ -21,12 +21,12 @@ public sealed class LifetimeTests : ProxyTest
         session.Initialize();
         Assert.Equal("echo:a", session.Call("1", "a"));
         Folder.WaitForEvent("idle for");
-        Assert.True(ProxySession.Leaves(Folder.ServerIds()[0]));
+        Assert.True(Folder.Servers()[0].Leaves());
         Assert.Contains("cached é", session.Request("2", "tools/list")); // from the cache again
-        Assert.Single(Folder.ServerIds());
+        Assert.Single(Folder.Servers());
 
         Assert.Equal("echo:b", session.Call("3", "b"));
-        Assert.Equal(2, Folder.ServerIds().Length);
+        Assert.Equal(2, Folder.Servers().Length);
         Assert.Equal(0, session.End());
         Assert.Contains("backend pid N idle for 0 min: stopping it (it restarts on the next call)", Folder.Events());
     }
@@ -96,7 +96,7 @@ public sealed class LifetimeTests : ProxyTest
             Thread.Sleep(600);
         }
 
-        Assert.Single(Folder.ServerIds());
+        Assert.Single(Folder.Servers());
         Assert.DoesNotContain(Folder.Events(), e => e.Contains("idle for"));
         Assert.Equal(0, session.End());
     }
@@ -115,7 +115,7 @@ public sealed class LifetimeTests : ProxyTest
         Assert.Equal("echo:a", session.Call("1", "a"));
         Thread.Sleep(500);
         Assert.Equal("echo:b", session.Call("2", "b"));
-        Assert.Single(Folder.ServerIds());
+        Assert.Single(Folder.Servers());
         Assert.Equal(0, session.End());
     }
 
@@ -164,12 +164,12 @@ public sealed class LifetimeTests : ProxyTest
         using var session = new ProxySession(proxy, Folder, command);
         session.Initialize();
         Assert.Equal("echo:a", session.Call("1", "a"));
-        var server = Folder.ServerIds()[0];
-        Assert.True(ProxySession.Runs(server));
+        var server = Folder.Servers()[0];
+        Assert.True(server.Runs());
 
         var watch = Stopwatch.StartNew();
         Assert.Equal(0, session.End());
-        Assert.False(ProxySession.Runs(server)); // the proxy waited for it
+        Assert.False(server.Runs()); // the proxy waited for it
         Assert.InRange(watch.Elapsed.TotalSeconds, 0, 1.9); // and it left by itself, not because its time was up
     }
 
@@ -189,10 +189,10 @@ public sealed class LifetimeTests : ProxyTest
             session.Send("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x"}}""");
             Thread.Sleep(wait); // before, during and after the start of its process
             Assert.Equal(0, session.End());
-            Assert.All(Folder.ServerIds(), id => Assert.False(ProxySession.Runs(id)));
+            Assert.All(Folder.Servers(), server => Assert.False(server.Runs()));
         }
 
-        Assert.Equal(3, Folder.ServerIds().Length);
+        Assert.Equal(3, Folder.Servers().Length);
     }
 
     /// <summary>A server that does not leave when its stdin ends is ended after two seconds.</summary>
@@ -207,11 +207,11 @@ public sealed class LifetimeTests : ProxyTest
         using var session = new ProxySession(proxy, Folder, command);
         session.Initialize();
         Assert.Equal("echo:a", session.Call("1", "a"));
-        var server = Folder.ServerIds()[0];
+        var server = Folder.Servers()[0];
         var watch = Stopwatch.StartNew();
         Assert.Equal(0, session.End());
         Assert.InRange(watch.Elapsed.TotalSeconds, 1.9, 6);
-        Assert.False(ProxySession.Runs(server));
+        Assert.False(server.Runs());
         if (proxy == Proxy.Assembly)
         {
             Assert.Equal("backend pid N did not leave within 2 s: ending it", Folder.Events()[^1]); // the reference is silent about it
@@ -232,14 +232,14 @@ public sealed class LifetimeTests : ProxyTest
         Folder.Warm(command);
         using var session = new ProxySession(proxy, Folder, command);
         session.Initialize();
-        var child = int.Parse(session.Call("1", "child").Split(':')[1]);
-        var server = Folder.ServerIds()[0];
-        Assert.True(ProxySession.Runs(child));
-        Assert.True(ProxySession.Runs(server));
+        var child = new KnownProcess(int.Parse(session.Call("1", "child").Split(':')[1]), DateTime.Now);
+        var server = Folder.Servers()[0];
+        Assert.True(child.Runs());
+        Assert.True(server.Runs());
 
         session.Process.Kill();
-        Assert.True(ProxySession.Leaves(server));
-        Assert.True(ProxySession.Leaves(child));
+        Assert.True(server.Leaves());
+        Assert.True(child.Leaves());
     }
 
     /// <summary>
@@ -253,11 +253,11 @@ public sealed class LifetimeTests : ProxyTest
         Folder.Warm(command);
         using var session = new ProxySession(Proxy.Assembly, Folder, command);
         session.Initialize();
-        var child = int.Parse(session.Call("1", "child").Split(':')[1]);
+        var child = new KnownProcess(int.Parse(session.Call("1", "child").Split(':')[1]), DateTime.Now);
         var watch = Stopwatch.StartNew();
         Assert.StartsWith("error: lazymcp: the MCP server exited unexpectedly (code 3)", session.Call("2", "crash"));
         Assert.InRange(watch.Elapsed.TotalSeconds, 0, 5); // the child would run for a minute
-        Assert.True(ProxySession.Leaves(child));
+        Assert.True(child.Leaves());
         Assert.Equal("echo:x", session.Call("3", "x"));
         Assert.Equal(0, session.End());
     }
@@ -275,9 +275,23 @@ public sealed class LifetimeTests : ProxyTest
         session.Initialize();
         Assert.StartsWith("error: lazymcp: the MCP server exited unexpectedly", session.Call("1", "mute"));
         Assert.Equal("echo:x", session.Call("2", "x"));
-        Assert.Equal(2, Folder.ServerIds().Length);
-        Assert.False(ProxySession.Runs(Folder.ServerIds()[0]));
+        Assert.Equal(2, Folder.Servers().Length);
+        Assert.False(Folder.Servers()[0].Runs());
         Assert.Equal(0, session.End());
+    }
+
+    /// <summary>
+    /// The checks above tell a server from a stranger that got its id: this process, started a second after a server
+    /// that had its id before, is not that server.
+    /// </summary>
+    [Fact]
+    public void ProcessWithTheSameId_IsNotTheServer()
+    {
+        using var stranger = Process.GetCurrentProcess();
+        Assert.True(new KnownProcess(stranger.Id, DateTime.Now).Runs());
+        Assert.True(new KnownProcess(stranger.Id, stranger.StartTime.AddMilliseconds(-16)).Runs()); // the log's clock lags so far
+        Assert.False(new KnownProcess(stranger.Id, stranger.StartTime.AddSeconds(-1)).Runs());
+        Assert.True(new KnownProcess(stranger.Id, stranger.StartTime.AddSeconds(-1)).Leaves(0));
     }
 
     /// <summary>
@@ -305,7 +319,7 @@ public sealed class LifetimeTests : ProxyTest
             }
 
             Folder.WaitForEvent(i % 2 == 0 ? "exited unexpectedly" : "idle for", (i + 1) / 2);
-            ProxySession.Leaves(Folder.ServerIds()[^1]);
+            Folder.Servers()[^1].Leaves();
             if (i == 4)
             {
                 handles = Settled(session.Process);

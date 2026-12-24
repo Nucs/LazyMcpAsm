@@ -80,7 +80,7 @@ public sealed class LaunchTests : ProxyTest
         var answer = JsonNode.Parse(session.Request("1", "tools/call", ProxySession.ToolCall("arguments")))!["result"]!;
         Assert.Equal("two words", (string)answer["arguments"]![2]!);
         Assert.Equal(0, session.End());
-        Assert.Single(Folder.ServerIds());
+        Assert.Single(Folder.Servers());
     }
 
     /// <summary>A program wins over a command file of the same name, wherever on PATH the two are: Windows' own order.</summary>
@@ -193,21 +193,21 @@ public sealed class LaunchTests : ProxyTest
 
         Assert.Equal("echo:x", session.Call("2", "x"));
         Folder.WaitForEvent("companion pid");
-        var server = Folder.ServerIds()[0];
+        var server = Folder.Servers()[0];
         Assert.Contains("backend pid N: on-backend-start companion pid N started (fake-server.exe)", Folder.Events());
-        var lines = ReadWhenThere(report.Replace("{pid}", $"{server}"));
-        Assert.Equal(["--server", $"{server}", "--for", "fake", $"fake: {server}{{pi", "{", "{}"], lines[1..]);
-        var companion = int.Parse(lines[0]);
-        Assert.True(ProxySession.Runs(companion));
+        var lines = ReadWhenThere(report.Replace("{pid}", $"{server.Id}"));
+        Assert.Equal(["--server", $"{server.Id}", "--for", "fake", $"fake: {server.Id}{{pi", "{", "{}"], lines[1..]);
+        var companion = new KnownProcess(int.Parse(lines[0]), DateTime.Now);
+        Assert.True(companion.Runs());
 
         Assert.StartsWith("error:", session.Call("3", "crash"));
-        Assert.True(ProxySession.Leaves(companion)); // its server is gone, so it is, too
+        Assert.True(companion.Leaves()); // its server is gone, so it is, too
         Assert.Equal("echo:y", session.Call("4", "y"));
-        var second = Folder.ServerIds()[1];
-        var next = int.Parse(ReadWhenThere(report.Replace("{pid}", $"{second}"))[0]);
+        var second = Folder.Servers()[1];
+        var next = new KnownProcess(int.Parse(ReadWhenThere(report.Replace("{pid}", $"{second.Id}"))[0]), DateTime.Now);
         Assert.Equal(0, session.End());
-        Assert.False(ProxySession.Runs(second));
-        Assert.True(ProxySession.Leaves(next));
+        Assert.False(second.Runs());
+        Assert.True(next.Leaves());
     }
 
     /// <summary>A companion that cannot start is reported and stops nothing.</summary>
@@ -245,12 +245,12 @@ public sealed class LaunchTests : ProxyTest
         });
 
         Assert.Equal(["fake.cache.json"], Directory.GetFiles(Folder.Cache).Select(Path.GetFileName)); // no temporary file stayed
-        var started = Folder.ServerIds().Length;
+        var started = Folder.Servers().Length;
         using var later = new ProxySession(Proxy.Assembly, Folder, command);
         Assert.Contains("\"name\":\"fake\"", later.Initialize());
         Assert.Contains("\"name\":\"echo\"", later.Request("1", "tools/list"));
         Assert.Equal(0, later.End());
-        Assert.Equal(started, Folder.ServerIds().Length); // it needed no server
+        Assert.Equal(started, Folder.Servers().Length); // it needed no server
     }
 
     /// <summary>

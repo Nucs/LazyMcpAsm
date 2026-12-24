@@ -19,6 +19,8 @@ tests\LazyMcpAsm.Tests\bin\Release\net10.0\LazyMcpAsm.Tests.exe -class LazyMcpAs
 
 After a change to what is answered where, to the cache or to the JSON reader, compare more random cases than a push does: set `LAZYMCP_TWIN_SESSIONS` to 1000 and run `ParityTests` and `TwinTests`, or start the CI workflow by hand with that number. `ParityTests` also plays odd command lines, and the C# program writes about each of them into your own log folder, so that part runs only where `CI` or `LAZYMCP_THROWAWAY` is set.
 
+A test that asks whether a server is gone asks a `KnownProcess`, never a bare process id. Windows gives the id of a process that has ended to a new one, on a busy build machine within two seconds, and the test would take that stranger for a server left behind.
+
 ## What must stay true
 
 There may be a hundred copies of this program on one computer, and nearly all of them wait. That decides most questions.

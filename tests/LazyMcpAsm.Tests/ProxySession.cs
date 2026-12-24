@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -75,7 +76,14 @@ internal sealed partial class SessionFolder : IDisposable
     /// </summary>
     /// <returns>Its events in order, without the time and the writing process's id; empty while there is no log.</returns>
     /// <exception cref="InvalidDataException">A line does not have the log's format.</exception>
-    public string[] RawEvents()
+    public string[] RawEvents() => TimedEvents().Select(line => line.Event).ToArray();
+
+    /// <summary>
+    /// Reads the log with the time of every event.
+    /// </summary>
+    /// <returns>The events in order, each with the local time it was written at; empty while there is no log.</returns>
+    /// <exception cref="InvalidDataException">A line does not have the log's format.</exception>
+    private (DateTime Time, string Event)[] TimedEvents()
     {
         var path = Path.Combine(Logs, "fake.log");
         if (!File.Exists(path))
@@ -87,7 +95,9 @@ internal sealed partial class SessionFolder : IDisposable
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line =>
-            EventLine().Match(line) is { Success: true } match ? match.Groups[1].Value : throw new InvalidDataException($"odd log line: {line}")).ToArray();
+            EventLine().Match(line) is { Success: true } match
+                ? (DateTime.ParseExact(match.Groups[1].Value, "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture), match.Groups[2].Value)
+                : throw new InvalidDataException($"odd log line: {line}")).ToArray();
     }
 
     /// <summary>
@@ -104,10 +114,15 @@ internal sealed partial class SessionFolder : IDisposable
     public string[] CommonEvents() => Events().Where(line => !line.EndsWith("did not leave within 2 s: ending it", StringComparison.Ordinal)).ToArray();
 
     /// <summary>
-    /// The process ids of every server the log says was started.
+    /// Every server the log says was started. The event is written right after the start, so its time tells the server
+    /// from a later process that got the same id.
     /// </summary>
-    /// <returns>The ids in order.</returns>
-    public int[] ServerIds() => RawEvents().Select(line => StartedServer().Match(line)).Where(match => match.Success).Select(match => int.Parse(match.Groups[1].Value)).ToArray();
+    /// <returns>The servers in order, also those that have gone.</returns>
+    public KnownProcess[] Servers() => TimedEvents()
+        .Select(line => (line.Time, Match: StartedServer().Match(line.Event)))
+        .Where(line => line.Match.Success)
+        .Select(line => new KnownProcess(int.Parse(line.Match.Groups[1].Value), line.Time))
+        .ToArray();
 
     /// <summary>
     /// What the servers received.
@@ -156,8 +171,8 @@ internal sealed partial class SessionFolder : IDisposable
     }
 
     /// <summary>One line of the log: local time, process id, event.</summary>
-    /// <returns>The pattern; the event is group 1.</returns>
-    [GeneratedRegex(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} \[\d+\] (.*)$", RegexOptions.Singleline)]
+    /// <returns>The pattern; the time is group 1 and the event group 2.</returns>
+    [GeneratedRegex(@"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}) \[\d+\] (.*)$", RegexOptions.Singleline)]
     private static partial Regex EventLine();
 
     /// <summary>A process id inside an event.</summary>
@@ -396,43 +411,6 @@ internal sealed class ProxySession : IDisposable
         {
             return null;
         }
-    }
-
-    /// <summary>
-    /// Tells whether a process still runs.
-    /// </summary>
-    /// <param name="id">Its id.</param>
-    /// <returns>Whether it does.</returns>
-    public static bool Runs(int id)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(id);
-            return !process.HasExited;
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Waits until a process has gone.
-    /// </summary>
-    /// <param name="id">Its id.</param>
-    /// <param name="seconds">How long.</param>
-    /// <returns>Whether it went in time.</returns>
-    public static bool Leaves(int id, double seconds = 10)
-    {
-        for (var watch = Stopwatch.StartNew(); Runs(id); Thread.Sleep(5))
-        {
-            if (watch.Elapsed.TotalSeconds > seconds)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /// <summary>Ends the proxy when the test did not, which ends its server, too.</summary>
