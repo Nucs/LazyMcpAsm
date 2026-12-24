@@ -1,3 +1,8 @@
 * text=auto eol=lf
 *.png binary
 *.woff2 binary
+
+# GitHub's language bar is about the program: what tests it, measures it or came before it does not count.
+reference/**    linguist-vendored
+tests/**        linguist-vendored
+benchmarks/**   linguist-vendored
