@@ -21,11 +21,13 @@ After a change to what is answered where, to the cache or to the JSON reader, co
 
 A test that asks whether a server is gone asks a `KnownProcess`, never a bare process id. Windows gives the id of a process that has ended to a new one, on a busy build machine within two seconds, and the test would take that stranger for a server left behind.
 
+A test that measures a waiting copy lets an empty program wait beside it. Windows sends threads of its own into every process now and then, so a round in which the empty program had one does not count.
+
 ## What must stay true
 
 There may be a hundred copies of this program on one computer, and nearly all of them wait. That decides most questions.
 
-1. **A waiting copy owns nothing.** While no server runs there is one thread, in a read of zero bytes on stdin. There is no timer, heap, buffer, parsed option, cache content or log handle. What a message needs is allocated for it and freed before the next wait. What must outlive a message goes into the few hundred bytes of `.bss` in `router.asm`. `RawStdioTests` holds the numbers: one thread, no context switch, no more commit than an empty program, at most 100 KB of its own in RAM. That goes for a copy whose server has been stopped, too, and for one that Windows has sent a thread into, which happens to every process five and ten minutes after its start (`thread_event` in `main.asm` cleans up behind it).
+1. **A waiting copy owns nothing.** While no server runs there is one thread, in a read of zero bytes on stdin. There is no timer, heap, buffer, parsed option, cache content or log handle. What a message needs is allocated for it and freed before the next wait. What must outlive a message goes into the few hundred bytes of `.bss` in `router.asm`. `RawStdioTests` holds the numbers: one thread, no context switch, no more commit than an empty program, at most 100 KB of its own in RAM. That goes for a copy whose server has been stopped, too, and for one that Windows has sent a thread into, which happens to every process now and then (`thread_event` in `main.asm` says when, and cleans up behind it).
 2. **No poll, ever.** The idle stop is the time limit of the wait in which a server's own thread sleeps, so it exists only while a server runs.
 3. **kernel32 and ntdll only.** Every process has them anyway. Each further DLL would cost every copy private pages.
 4. **Forward the original line.** Nothing is parsed that routing does not need, and nothing is written again. `json_message` returns pointers into the line. They die with the line, so what must last goes through `keep_text`.

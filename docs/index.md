@@ -153,7 +153,7 @@ Nearly every copy spends its whole life waiting, so that is the state lazymcp is
 
 Making a process is Windows' work, and it takes most of a start. What lazymcp adds lies between the last two columns.
 
-Windows 11 also wakes every process twice, five and ten minutes after its start, and lets a thread of its own work in it for less than a millisecond. lazymcp cannot prevent that, but it gives back what the thread has fetched when it leaves.
+Now and then Windows 11 also wakes every process on the computer, the empty program included: five and ten minutes after the process has started, and whenever one of Windows' own feature settings changes. A thread of Windows' then works in the process for less than a millisecond and stays for a minute or two. lazymcp cannot prevent that, but it gives back what the thread has fetched when it leaves.
 
 The [benchmarks](https://github.com/Nucs/LazyMcpAsm/tree/main/benchmarks) folder holds the programs that measured this, and [everything they wrote down](https://github.com/Nucs/LazyMcpAsm/tree/main/benchmarks/results/2026-12-25).
 

@@ -185,48 +185,77 @@ public sealed class RawStdioTests : ProxyTest
     /// and no CPU cycle while it is watched. It is as idle after its server was stopped, and with a server running that
     /// nobody uses.
     /// </summary>
+    /// <remarks>
+    /// Windows sends threads of its own into every process now and then, whatever the process is: when one of its feature
+    /// settings changes, for instance. A new Windows Server 2025 does so soon after its start. The empty program beside
+    /// the proxies gets the same visit. So a round in which it had one says nothing about them and is played again.
+    /// </remarks>
     [Fact]
     public void WaitingProxy_CostsNothing()
     {
         var command = Folder.Command();
         Folder.Warm(command);
+        for (var round = 1; !WaitAndWatch(command, round); round++)
+        {
+            Assert.True(round < 5, "Windows visited the empty program in five rounds out of five, so there is nothing to compare with");
+        }
+    }
+
+    /// <summary>
+    /// Lets three proxies and an empty program wait side by side, and checks what waiting cost the proxies.
+    /// </summary>
+    /// <param name="command">The server's command line.</param>
+    /// <param name="round">How many times this test has called this, this time included.</param>
+    /// <returns>False when Windows visited the empty program meanwhile; then nothing was checked but the sessions' end.</returns>
+    private bool WaitAndWatch(string[] command, int round)
+    {
         using var fresh = new ProxySession(Proxy.Assembly, Folder, command);
         fresh.Initialize();
         fresh.Request("1", "tools/list");
         using var stopped = new ProxySession(Proxy.Assembly, Folder, command, idleMinutes: "0.005");
         stopped.Initialize();
         Assert.Equal("echo:x", stopped.Call("1", "x"));
-        Folder.WaitForEvent("idle for");
-        Assert.True(Folder.Servers()[0].Leaves());
+        Folder.WaitForEvent("idle for", round);
+        Assert.True(Folder.Servers()[^1].Leaves());
         using var running = new ProxySession(Proxy.Assembly, Folder, command);
         running.Initialize();
         Assert.Equal("echo:x", running.Call("1", "x"));
         using var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
         using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
         using var empty = RawProcess.Start(LaunchCostTests.Floor, [], input.ClientSafePipeHandle, output.ClientSafePipeHandle);
-        input.DisposeLocalCopyOfClientHandle(); // so that it ends with this test
+        input.DisposeLocalCopyOfClientHandle(); // so that it ends with this round
         Thread.Sleep(1500); // the companions of a start: closing handles, giving pages back
 
         var before = RawProcess.Snapshot();
         Thread.Sleep(4000);
         var after = RawProcess.Snapshot();
-        foreach (var (name, session, threads) in new[] { ("fresh", fresh, 1), ("after a server", stopped, 1), ("with a server", running, 2) })
+
+        // A visitor stays for a while, so the empty program's threads tell of one that came before the first look, too.
+        var (calm, still) = (before[empty.Id], after[empty.Id]);
+        var alone = still.Threads == 1 && still.Switches == calm.Switches && still.Cycles == calm.Cycles;
+        if (alone)
         {
-            var (a, b) = (before[session.Process.Id], after[session.Process.Id]);
-            Assert.True(b.Switches == a.Switches && b.Cycles == a.Cycles, $"{name}: {b.Switches - a.Switches} context switches, {b.Cycles - a.Cycles} cycles in 4 seconds");
-            Assert.True(RawProcess.OwnThreads(session.Process) == threads, $"{name}: {RawProcess.OwnThreads(session.Process)} threads of its own, {b.Threads} in all");
-            Assert.True(b.Commit < 1 << 20, $"{name}: {b.Commit} bytes committed");
+            foreach (var (name, session, threads) in new[] { ("fresh", fresh, 1), ("after a server", stopped, 1), ("with a server", running, 2) })
+            {
+                var (a, b) = (before[session.Process.Id], after[session.Process.Id]);
+                Assert.True(b.Switches == a.Switches && b.Cycles == a.Cycles, $"{name}: {b.Switches - a.Switches} context switches, {b.Cycles - a.Cycles} cycles in 4 seconds");
+                Assert.True(RawProcess.OwnThreads(session.Process) == threads, $"{name}: {RawProcess.OwnThreads(session.Process)} threads of its own, {b.Threads} in all");
+                Assert.True(b.Commit < 1 << 20, $"{name}: {b.Commit} bytes committed");
+            }
+
+            Assert.Equal(1, after[fresh.Process.Id].Threads); // nothing gave Windows a reason for one of its own
+            Assert.InRange(after[fresh.Process.Id].Commit, 0, still.Commit + (32 << 10)); // some pages more or less, from one start to the next
+            AssertNearlyEmpty(after[fresh.Process.Id]);
+            AssertNearlyEmpty(after[stopped.Process.Id]);
         }
 
-        Assert.Equal(1, after[fresh.Process.Id].Threads); // nothing gave Windows a reason for one of its own
-        Assert.InRange(after[fresh.Process.Id].Commit, 0, after[empty.Id].Commit + (32 << 10)); // some pages more or less, from one start to the next
-        AssertNearlyEmpty(after[fresh.Process.Id]);
-        AssertNearlyEmpty(after[stopped.Process.Id]);
         foreach (var session in new[] { fresh, stopped, running })
         {
             Assert.Equal("""{"jsonrpc":"2.0","id":9,"result":{}}""", session.Request("9", "ping")); // and it is there at once
             Assert.Equal(0, session.End());
         }
+
+        return alone;
     }
 
     /// <summary>
@@ -234,6 +263,11 @@ public sealed class RawStdioTests : ProxyTest
     /// after its start, and nearly every proxy lives longer than that. Such a thread fetches pages, and gives them back when
     /// it leaves; without that a waiting copy would keep eight times as much in RAM for the rest of its life.
     /// </summary>
+    /// <remarks>
+    /// The numbers are taken as soon as the thread has gone. Should Windows send a thread at that very moment, or another
+    /// program look into the proxy's memory, there are pages again that nobody has left behind; the next thread to leave
+    /// takes them along. If the proxy gave nothing back, no number of threads would help.
+    /// </remarks>
     [Fact]
     public void ThreadThatLeaves_GivesThePagesBack()
     {
@@ -245,9 +279,14 @@ public sealed class RawStdioTests : ProxyTest
         Thread.Sleep(500);
         for (var i = 0; i < 3; i++)
         {
-            RawProcess.RunThread(session.Process, "GetTickCount64");
-            Thread.Sleep(100); // its last steps, which it takes after it has given the pages back
-            AssertNearlyEmpty(RawProcess.Snapshot()[session.Process.Id]);
+            var row = default(RawProcess.Row);
+            for (var attempt = 0; attempt == 0 || (attempt < 5 && !IsNearlyEmpty(row)); attempt++)
+            {
+                RawProcess.RunThread(session.Process, "GetTickCount64"); // returns once Windows has taken the thread down
+                row = RawProcess.Snapshot()[session.Process.Id];
+            }
+
+            AssertNearlyEmpty(row);
         }
 
         Assert.Equal("""{"jsonrpc":"2.0","id":9,"result":{}}""", session.Request("9", "ping"));
@@ -255,9 +294,17 @@ public sealed class RawStdioTests : ProxyTest
     }
 
     /// <summary>
+    /// Tells whether a waiting proxy has given its pages back. A thread that leaves keeps 44 to 64 KB of the proxy's own
+    /// in RAM for its last steps, and 172 to 200 KB in all; one that gives nothing back leaves 124 and 376 or more.
+    /// </summary>
+    /// <param name="row">The kernel's numbers about it.</param>
+    /// <returns>Whether it has.</returns>
+    private static bool IsNearlyEmpty(RawProcess.Row row) => row.PrivateWorkingSet <= 100 << 10 && row.WorkingSet <= 300 << 10;
+
+    /// <summary>
     /// Checks that a waiting proxy has given its pages back.
     /// </summary>
     /// <param name="row">The kernel's numbers about it.</param>
     private static void AssertNearlyEmpty(RawProcess.Row row) =>
-        Assert.True(row.PrivateWorkingSet <= 100 << 10 && row.WorkingSet <= 300 << 10, $"{row.PrivateWorkingSet >> 10} KB in RAM of its own, {row.WorkingSet >> 10} KB in all");
+        Assert.True(IsNearlyEmpty(row), $"{row.PrivateWorkingSet >> 10} KB in RAM of its own, {row.WorkingSet >> 10} KB in all");
 }

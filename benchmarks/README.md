@@ -35,4 +35,5 @@ It opens a session with each program, leaves it alone for 120 seconds and then r
 ## Before you trust a run
 
 - Use a machine that nobody works at. Compare programs within a run, never figures of two runs.
+- Look at the floor first. Windows sends threads of its own into every process now and then, for instance when one of its feature settings changes. If the floor used the processor while it waited, the others did, too, and the run says nothing about waiting.
 - A start is mostly Windows creating a process: about 5 ms, more with a virus scanner that looks at every new program. The floor shows how much.

@@ -9,8 +9,8 @@
 ; back. What the client then says is read into the thread's own stack, whose
 ; pages are there anyway, and only a line that is longer gets memory of its own.
 ; Measured: 0 context switches and 0 CPU cycles for as long as nobody speaks,
-; but for the thread that Windows itself sends into every process five and ten
-; minutes after its start (thread_event cleans up behind it).
+; but for the threads that Windows itself sends into every process now and then
+; (thread_event says when, and cleans up behind them).
 ; =============================================================================
 %include "lazymcp.inc"
 
@@ -235,7 +235,10 @@ TEXT text_only, "%s"
 ; program's first instruction, goes off 300 seconds after every process's start
 ; and again at 600; the thread it wakes works for a third of a millisecond,
 ; leaves a minute or two later, and had left 136 KB in RAM for good in a copy
-; that had given everything back (Windows 11, build 26200).
+; that had given everything back (Windows 11, build 26200). Two threads come
+; whenever Windows' feature configuration changes, and one when a trace session
+; starts or stops that listens to such changes (the provider Microsoft-Windows-
+; FeatureConfiguration): Windows' own DLLs register for both in every process.
 ; This runs under the loader's lock, so it must not wait, load or allocate; trim
 ; is one system call. Nothing depends on the pages: should the main thread be
 ; answering at this very moment, it fetches them again.
