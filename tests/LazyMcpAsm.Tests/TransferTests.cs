@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 
 namespace LazyMcpAsm.Tests;
 
@@ -113,17 +114,18 @@ public sealed class TransferTests : ProxyTest
         using var session = new ProxySession(proxy, Folder, command);
         session.Initialize();
         Assert.Equal("echo:x", session.Call("1", "x"));
-        session.Send("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"deaf","arguments":{"ms":2000}}}""");
-        var watch = Stopwatch.StartNew();
+        var hear = Path.Combine(Folder.Root, "hear");
+        session.Send($$$$"""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"deaf","arguments":{"until":{{{{JsonSerializer.Serialize(hear)}}}},"ms":20000}}}""");
         var filler = new string('f', 100_000);
         for (var i = 100; i < 300; i++)
         {
             session.Send($$$$"""{"jsonrpc":"2.0","id":{{{{i}}}},"method":"tools/call","params":{"name":"t{{{{i}}}}","arguments":{"x":"{{{{filler}}}}"}}}""");
         }
 
+        // The server answers its call before it reads on. So this answer comes first only when the lines wait in the proxy.
         Assert.Equal("""{"jsonrpc":"2.0","id":"p","result":{}}""", session.Request("\"p\"", "ping"));
-        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 1.9);
         Assert.Empty(session.Passed);
+        File.WriteAllText(hear, "");
         Assert.Equal("echo:deaf", ProxySession.TextOf(session.Next()));
         for (var i = 100; i < 300; i++)
         {

@@ -21,8 +21,8 @@ namespace LazyMcpAsm.FakeServer;
 /// <c>noise</c> (lines that are no JSON-RPC, and one with CRLF), <c>arguments</c> (its own argument list, current
 /// folder and environment variable LAZYMCP_TEST),
 /// <c>child</c> (starts a process that keeps stdout open, and says its id), <c>mute</c> (closes stdout and stays),
-/// <c>deaf</c> (stops reading stdin for <c>ms</c>), <c>unfinished</c> (answers without a newline and leaves); every
-/// other name is echoed.</para>
+/// <c>deaf</c> (stops reading stdin for <c>ms</c>, or until the file <c>until</c> exists), <c>unfinished</c> (answers
+/// without a newline and leaves); every other name is echoed.</para>
 /// <para>As a companion (<c>--on-backend-start</c>) it is started with <c>--companion FILE</c> first: it writes its
 /// process id and its other arguments to that file, one per line, and stays until something ends it.</para>
 /// </remarks>
@@ -207,7 +207,13 @@ internal static class Program
                 Thread.Sleep(Timeout.Infinite);
                 return null;
             case "deaf":
-                Thread.Sleep(Number("ms"));
+                // With a file the test itself says when it has seen enough, and need not guess how long that takes here.
+                var until = parameters.GetProperty("arguments").TryGetProperty("until", out var file) ? file.GetString() : null;
+                for (var watch = Stopwatch.StartNew(); watch.ElapsedMilliseconds < Number("ms") && !File.Exists(until);)
+                {
+                    Thread.Sleep(10);
+                }
+
                 break;
             case "unfinished":
                 Output.Write(Utf8.GetBytes($$"""{"jsonrpc":"2.0","id":{{idRaw}},"result":{{Text("unfinished")}}}"""));
