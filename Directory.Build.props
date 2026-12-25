@@ -9,11 +9,14 @@
     <Deterministic>true</Deterministic>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
-    <!-- The one place the version is written: the exe's details, its own handshake and the release take it from here. -->
-    <Version>0.3.0</Version>
+    <!-- The one place the version is written: the program's details, its own handshake and the release take it from here. -->
+    <Version>0.4.0</Version>
     <Product>LazyMcpAsm</Product>
     <Authors>Eli Belash</Authors>
     <Copyright>© 2026 Eli Belash</Copyright>
     <RepositoryUrl>https://github.com/Nucs/LazyMcpAsm</RepositoryUrl>
+
+    <!-- The platforms the tests can be built for, on any machine (dotnet build -r); without -r it is the machine's own. -->
+    <TestRuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64;linux-musl-x64;osx-x64;osx-arm64</TestRuntimeIdentifiers>
   </PropertyGroup>
 </Project>

@@ -18,6 +18,9 @@ namespace LazyMcpAsm.Tests;
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed partial class ParityTests
 {
+    /// <summary>Skips the tests where there is no second program to compare with.</summary>
+    public ParityTests() => Assert.SkipUnless(OperatingSystem.IsWindows(), Platform.ReferenceIsForWindows);
+
     /// <summary>
     /// What a case returns for the C# proxy when it ended with an exception nobody caught. A cache file with a part of
     /// another type than expected does that, at every start until somebody deletes the file, and so does a number of

@@ -5,7 +5,7 @@
     lazymcp.exe, so that the two differ in their code only. Never shipped.
   -->
   <PropertyGroup>
-    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <OutputType>Exe</OutputType>
     <AssemblyName>lazymcp-floor</AssemblyName>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -16,4 +16,5 @@
     <LinkerArg Include="-stack:262144,4096" />
     <LinkerArg Include="-heap:65536,4096" />
   </ItemGroup>
+  <Import Project="../../tools/Arm64.targets" />
 </Project>

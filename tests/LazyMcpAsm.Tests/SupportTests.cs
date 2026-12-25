@@ -85,6 +85,9 @@ public sealed class ServerCacheTests : IDisposable
 /// <summary>Command-line parsing of <see cref="ProxyOptions"/>.</summary>
 public sealed class ProxyOptionsTests
 {
+    /// <summary>Skips the tests elsewhere: the paths in them are Windows'.</summary>
+    public ProxyOptionsTests() => Assert.SkipUnless(OperatingSystem.IsWindows(), Platform.ReferenceIsForWindows);
+
     /// <summary>Every option, and backend flags after <c>--</c> left untouched.</summary>
     [Fact]
     public void FullCommandLine_IsParsed_AndBackendFlagsArePassedThrough()

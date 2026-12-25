@@ -1,8 +1,8 @@
 // real.mjs - are answers through the proxy the server's own? The same conversation with real MCP servers from npm, held
-// directly and through each given lazymcp.exe, first with an empty cache and then with a filled one.
+// directly and through each given lazymcp, first with an empty cache and then with a filled one.
 //
 //   npm ci                                        (once, in this folder)
-//   node real.mjs <label>=<lazymcp.exe> [...] [--only everything,memory]
+//   node real.mjs <label>=<path of lazymcp> [...] [--only everything,memory]
 //
 // Every answer must be the direct one: handshake, all lists (also of capabilities the server does not have), calls,
 // resources, prompts, completions, errors. With a filled cache nothing before the first call may start the server.
@@ -103,7 +103,7 @@ function plain(text, folder) {
 /**
  * Holds one conversation.
  * @param {string} name The server's name in `servers`.
- * @param {string | null} proxy The lazymcp.exe in front of it, or null for none.
+ * @param {string | null} proxy The lazymcp in front of it, or null for none.
  * @param {string} [state] The folder of the proxy's cache and log; the same one again gives a warm session.
  * @returns {Promise<{ answers: [string, string][], startedBy: string | null, milliseconds: number }>} Each question with its
  *   answer, what the proxy's log says started the server, and the time to the tool list.
@@ -119,7 +119,7 @@ async function converse(name, proxy, state) {
   const server = [process.execPath, path.join(here, 'node_modules', module, typeof bin === 'string' ? bin : Object.values(bin)[0]), ...args(folder)];
   const command = proxy ? [proxy, '--name', name, '--cache-dir', state, '--log-dir', state, '--', ...server] : server;
   const start = performance.now();
-  const child = spawn(command[0], command.slice(1), { cwd: folder, env: { ...process.env, ...env(folder), TEMP: root, TMP: root }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  const child = spawn(command[0], command.slice(1), { cwd: folder, env: { ...process.env, ...env(folder), TEMP: root, TMP: root, TMPDIR: root }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   const waiting = new Map();
   let buffer = '';
   child.stdout.setEncoding('utf8').on('data', (chunk) => {
@@ -172,7 +172,7 @@ const options = process.argv.slice(2);
 const only = options.includes('--only') ? options[options.indexOf('--only') + 1].split(',') : Object.keys(servers);
 const proxies = options.filter((text) => text.includes('=')).map((text) => [text.slice(0, text.indexOf('=')), path.resolve(text.slice(text.indexOf('=') + 1))]);
 if (proxies.length === 0) {
-  console.error('usage: node real.mjs <label>=<lazymcp.exe> [...] [--only everything,memory]');
+  console.error('usage: node real.mjs <label>=<path of lazymcp> [...] [--only everything,memory]');
   process.exit(2);
 }
 

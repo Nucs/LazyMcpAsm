@@ -1,13 +1,14 @@
 <Project>
   <!--
     Links ntdll.dll's functions from ntdll.def. AsmFoundation.Sdk writes an import library for kernel32 only, so this
-    writes one for ntdll in the same way, with the SDK's own linker in library mode. Imported by the program and by the
-    test library, which assembles the same sources.
+    writes one for ntdll in the same way, with the SDK's own linker in library mode, and one for each processor. Imported
+    by the program and by the test library, which assembles the same sources.
     Footgun: _AsmResolveToolchain and _AsmLinker are the SDK's private names. An error here after an update of the SDK
     means that they were renamed.
   -->
   <PropertyGroup>
-    <NtdllImportLibrary>$(MSBuildProjectDirectory.Replace('\', '/'))/obj/ntdll.lib</NtdllImportLibrary>
+    <NtdllMachine>$(RuntimeIdentifier.Substring(4))</NtdllMachine>
+    <NtdllImportLibrary>$(MSBuildProjectDirectory.Replace('\', '/'))/obj/ntdll-$(NtdllMachine).lib</NtdllImportLibrary>
   </PropertyGroup>
   <ItemGroup>
     <LinkerArg Include="&quot;$(NtdllImportLibrary)&quot;" />
@@ -19,6 +20,6 @@
           Inputs="$(MSBuildThisFileDirectory)ntdll.def"
           Outputs="$(NtdllImportLibrary)">
     <MakeDir Directories="$(MSBuildProjectDirectory)/obj" />
-    <Exec Command="$(_AsmLinker) -lib -machine:x64 -def:&quot;$(MSBuildThisFileDirectory.Replace('\', '/'))ntdll.def&quot; -out:&quot;$(NtdllImportLibrary)&quot;" />
+    <Exec Command="$(_AsmLinker) -lib -machine:$(NtdllMachine) -def:&quot;$(MSBuildThisFileDirectory.Replace('\', '/'))ntdll.def&quot; -out:&quot;$(NtdllImportLibrary)&quot;" />
   </Target>
 </Project>

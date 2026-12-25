@@ -2,12 +2,20 @@
   <!--
     Tests of the proxy. Three kinds:
       - of the assembly's functions, called through LazyMcpAsm.Native, against .NET's own implementations;
-      - of lazymcp.exe as a process, with LazyMcpAsm.FakeServer behind it; most run for the C# reference too,
-        which shows that the test itself is right;
+      - of lazymcp as a process, with LazyMcpAsm.FakeServer behind it; on Windows most run for the C# reference
+        too, which shows that the test itself is right;
       - of the reference's classes, as before.
+    A build is always for one platform, this machine's unless it is told another (dotnet build -r osx-arm64): so what
+    one machine built can be tested on all others, and the program in it is the file that is released.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifiers>$(TestRuntimeIdentifiers)</RuntimeIdentifiers>
+    <UseCurrentRuntimeIdentifier>true</UseCurrentRuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <!-- Which of the program's two frameworks builds this platform: macOS has its C library, the others need none. -->
+    <AsmFramework>freestanding</AsmFramework>
+    <AsmFramework Condition="$(RuntimeIdentifier.StartsWith('osx-')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('OSX')))">libc</AsmFramework>
     <!-- xunit v3 test projects are executables (they host their own runner). -->
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
@@ -25,17 +33,20 @@
   <ItemGroup>
     <ProjectReference Include="..\..\reference\LazyMcp\LazyMcp.csproj" />
     <!-- The assembly as a library (with generated bindings), and the program itself. -->
-    <ProjectReference Include="..\LazyMcpAsm.Native\LazyMcpAsm.Native.asmproj" BinariesCopyPath="AppFolder" />
-    <AsmBindings Include="lazymcp-native" Namespace="LazyMcpAsm.Native" />
-    <ProjectReference Include="..\..\src\LazyMcpAsm\LazyMcpAsm.asmproj" BinariesCopyPath="asm" />
-    <!-- A program that does nothing, beside it: what a launch costs at least. -->
-    <ProjectReference Include="..\LazyMcpAsm.Floor\LazyMcpAsm.Floor.asmproj" BinariesCopyPath="asm" />
+    <ProjectReference Include="..\LazyMcpAsm.Native\LazyMcpAsm.Native.asmproj" BinariesCopyPath="AppFolder" SetTargetFramework="TargetFramework=$(AsmFramework)" />
+    <!-- One class for all of it: by default its name would come from the source's folder, and the translated sources of
+         ARM64 lie elsewhere than exports.asm. -->
+    <AsmBindings Include="lazymcp-native" Namespace="LazyMcpAsm.Native" Nesting="Flat" />
+    <ProjectReference Include="..\..\src\LazyMcpAsm\LazyMcpAsm.asmproj" BinariesCopyPath="asm" SetTargetFramework="TargetFramework=$(AsmFramework)" />
+    <!-- A program that does nothing, beside it: what a launch on Windows costs at least. -->
+    <ProjectReference Include="..\LazyMcpAsm.Floor\LazyMcpAsm.Floor.asmproj" BinariesCopyPath="asm" Condition="$(RuntimeIdentifier.StartsWith('win-'))" />
     <!-- Only its program is needed: the tests start it, they never call into it. -->
     <ProjectReference Include="..\LazyMcpAsm.FakeServer\LazyMcpAsm.FakeServer.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="LazyMcpAsm.Native.Api" Alias="Exports" />
     <!-- The C# proxy's namespace: it is the reference most tests also run against. -->
     <Using Include="LazyMcp" />
     <!-- Every test in parallel, eight at a time: most of them wait for processes. Those in the collection

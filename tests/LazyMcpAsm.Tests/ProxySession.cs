@@ -10,7 +10,7 @@ namespace LazyMcpAsm.Tests;
 /// <summary>Which of the two programs a test runs.</summary>
 public enum Proxy
 {
-    /// <summary>lazymcp.exe in assembly: what is shipped.</summary>
+    /// <summary>lazymcp in assembly: what is shipped.</summary>
     Assembly,
 
     /// <summary>The C# proxy it replaced. A test that passes for both is right about what a proxy does.</summary>
@@ -38,10 +38,10 @@ internal sealed partial class SessionFolder : IDisposable
     }
 
     /// <summary>The scripted server's program.</summary>
-    public static string Server { get; } = Path.Combine(AppContext.BaseDirectory, "fake-server.exe");
+    public static string Server { get; } = Path.Combine(AppContext.BaseDirectory, Platform.Program("fake-server"));
 
     /// <summary>The folder itself.</summary>
-    public string Root { get; } = Directory.CreateTempSubdirectory("lazymcp-session-").FullName;
+    public string Root { get; } = Platform.NewFolder("lazymcp-session-");
 
     /// <summary>The <c>--cache-dir</c>; the proxy creates it.</summary>
     public string Cache => Path.Combine(Root, "cache");
@@ -95,8 +95,9 @@ internal sealed partial class SessionFolder : IDisposable
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line =>
-            EventLine().Match(line) is { Success: true } match
-                ? (DateTime.ParseExact(match.Groups[1].Value, "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture), match.Groups[2].Value)
+            EventLine().Match(line) is { Success: true } match && match.Groups[2].Length == (OperatingSystem.IsWindows() ? 0 : 1)
+                ? (DateTime.ParseExact(match.Groups[1].Value, "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture,
+                    match.Groups[2].Length == 0 ? DateTimeStyles.None : DateTimeStyles.AssumeUniversal), match.Groups[3].Value)
                 : throw new InvalidDataException($"odd log line: {line}")).ToArray();
     }
 
@@ -170,9 +171,9 @@ internal sealed partial class SessionFolder : IDisposable
         }
     }
 
-    /// <summary>One line of the log: local time, process id, event.</summary>
-    /// <returns>The pattern; the time is group 1 and the event group 2.</returns>
-    [GeneratedRegex(@"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}) \[\d+\] (.*)$", RegexOptions.Singleline)]
+    /// <summary>One line of the log: the time, process id, event. The time is local on Windows, and UTC with a Z elsewhere.</summary>
+    /// <returns>The pattern; the time is group 1, the Z group 2 and the event group 3.</returns>
+    [GeneratedRegex(@"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})(Z?) \[\d+\] (.*)$", RegexOptions.Singleline)]
     private static partial Regex EventLine();
 
     /// <summary>A process id inside an event.</summary>
@@ -209,7 +210,7 @@ internal sealed class ProxySession : IDisposable
     private readonly Thread _reader;
 
     /// <summary>
-    /// Starts a proxy.
+    /// Starts a proxy. For the C# one, a test ends here as skipped where that one cannot run.
     /// </summary>
     /// <param name="proxy">Which one.</param>
     /// <param name="folder">Its cache, log and record.</param>
@@ -218,10 +219,13 @@ internal sealed class ProxySession : IDisposable
     /// <param name="options">Further options of the proxy.</param>
     /// <param name="variables">Environment variables the proxy gets besides the test's own.</param>
     /// <param name="readLater">True for a client that does not read before <see cref="StartReading"/>.</param>
+    /// <param name="ownFolders">False to leave the choice of the cache's and the log's folder to the proxy: a test must
+    /// then see to it with <paramref name="variables"/> that they are not the user's.</param>
     public ProxySession(
         Proxy proxy, SessionFolder folder, string[] command, string idleMinutes = "15", string[]? options = null,
-        (string Name, string Value)[]? variables = null, bool readLater = false)
+        (string Name, string Value)[]? variables = null, bool readLater = false, bool ownFolders = true)
     {
+        Assert.SkipUnless(proxy == Proxy.Assembly || OperatingSystem.IsWindows(), Platform.ReferenceIsForWindows);
         _folder = folder;
         var start = new ProcessStartInfo(PathOf(proxy))
         {
@@ -230,7 +234,8 @@ internal sealed class ProxySession : IDisposable
             RedirectStandardOutput = true,
             WorkingDirectory = folder.Root,
         };
-        string[] arguments = ["--name", "fake", "--idle-minutes", idleMinutes, "--cache-dir", folder.Cache, "--log-dir", folder.Logs, .. options ?? [], "--", .. command];
+        string[] folders = ownFolders ? ["--cache-dir", folder.Cache, "--log-dir", folder.Logs] : [];
+        string[] arguments = ["--name", "fake", "--idle-minutes", idleMinutes, .. folders, .. options ?? [], "--", .. command];
         foreach (var argument in arguments)
         {
             start.ArgumentList.Add(argument);
@@ -260,7 +265,9 @@ internal sealed class ProxySession : IDisposable
     /// </summary>
     /// <param name="proxy">Which one.</param>
     /// <returns>Its path.</returns>
-    public static string PathOf(Proxy proxy) => Path.Combine(AppContext.BaseDirectory, proxy == Proxy.Assembly ? @"asm\lazymcp.exe" : "lazymcp-reference.exe");
+    public static string PathOf(Proxy proxy) => proxy == Proxy.Assembly
+        ? Path.Combine(AppContext.BaseDirectory, "asm", Platform.Program("lazymcp"))
+        : Path.Combine(AppContext.BaseDirectory, Platform.Program("lazymcp-reference"));
 
     /// <summary>Starts to read what the proxy writes, in a session that was opened to read later.</summary>
     /// <exception cref="ThreadStateException">It reads already.</exception>

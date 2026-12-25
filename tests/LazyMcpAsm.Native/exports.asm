@@ -3,18 +3,44 @@
 ;
 ; Each export only carries arguments over; nothing is decided here, so a test
 ; of an export is a test of the shipped code. The PROTO lines give the C# tests
-; their bindings (namespace Lazymcp.Native).
+; their bindings (namespace Lazymcp.Native). Every export is there on every
+; system, or the tests would not compile there; what one system has no use for
+; does nothing on it.
 ; =============================================================================
 %include "lazymcp.inc"
 
-extern CreateJobObjectA, DuplicateHandle
+; C_ARGUMENTS - moves up to four arguments from where .NET passes them to where
+; lazymcp's functions take them. Only Linux and macOS on x86-64 differ there.
+; Stands behind the registers an export saves, and in front of all else.
+%macro C_ARGUMENTS 0
+%ifndef WINDOWS
+%ifndef ARM64
+    mov     r9, rcx
+    mov     r8, rdx
+    mov     rdx, rsi
+    mov     rcx, rdi
+%endif
+%endif
+%endmacro
 
 section .bss
 alignb 8
+%ifdef WINDOWS
 command_line:   resq 1                  ; what GetCommandLineW answers in this library
 jobs_refused:   resd 1                  ; 1: CreateJobObjectW gives jobs no process may enter
+%else
+; What main.unix.asm keeps in the program.
+global start_count, start_arguments, start_environment, signal_pipe
+start_count:        resq 1
+start_arguments:    resq 1
+start_environment:  resq 1
+signal_pipe:        resd 2
+%endif
 
 section .text
+
+%ifdef WINDOWS
+IMPORTS CreateJobObjectA, 2, DuplicateHandle, 7
 
 ; -----------------------------------------------------------------------------
 ; GetCommandLineW() - stands in for Windows' function inside this library: the
@@ -56,9 +82,11 @@ PROC CreateJobObjectW, 8
     mov     rax, [LOCAL(0)]
     LEAVE_PROC
 ENDPROC
+%endif ; WINDOWS
 
-; A whole session inside this process: what main.asm does with stdin, done by
+; A whole session inside this process: what main.win.asm does with stdin, done by
 ; the test. One at a time, with the command line set before and kept in place.
+; Windows alone.
 ;   native_session_open: rcx the client's stdout, rdx idle time in milliseconds
 ;   (0 for never), r8d 1 to refuse servers a job of their own
 ;   native_session_line: one line from the client; a newline must follow it in
@@ -66,28 +94,53 @@ ENDPROC
 ;   native_session_end: the client has left
 PROTO void native_session_open(void* output, int64_t idle, int32_t refuseJobs)
 FUNCTION native_session_open, 3
+%ifdef WINDOWS
     mov     [client_output], rcx
     mov     [idle_timeout], rdx
     mov     [jobs_refused], r8d
+%endif
     RETURN
 ENDFUNCTION
 
 PROTO void native_session_line(const uint8_t* line, size_t length)
 FUNCTION native_session_line, 2
+    C_ARGUMENTS
     jmp     route_client
 ENDFUNCTION
 
 PROTO void native_session_end()
 FUNCTION native_session_end, 0
+%ifdef WINDOWS
     jmp     session_end
+%else
+    RETURN
+%endif
 ENDFUNCTION
 
-; Sets the command line that the functions below parse.
-;   rcx wide text, terminated; it must stay in place while they run
-; One value for the whole library: callers take turns (a lock in the tests).
+; Sets the command line that the functions below parse: on Windows one text, on
+; the others what the system starts a program with.
+;   native_command_line: rcx wide text, terminated
+;   native_arguments: rcx the number of arguments, the program's name included,
+;   rdx the address of their addresses, r8 of the environment's, a 0 behind the
+;   last one
+; All of it must stay in place while they run. One value for the whole library:
+; callers take turns (a lock in the tests).
 PROTO void native_command_line(const uint16_t* text)
 FUNCTION native_command_line, 1
+%ifdef WINDOWS
     mov     [command_line], rcx
+%endif
+    RETURN
+ENDFUNCTION
+
+PROTO void native_arguments(int64_t count, void* arguments, void* environment)
+FUNCTION native_arguments, 3
+%ifndef WINDOWS
+    C_ARGUMENTS
+    mov     [start_count], rcx
+    mov     [start_arguments], rdx
+    mov     [start_environment], r8
+%endif
     RETURN
 ENDFUNCTION
 
@@ -97,6 +150,7 @@ ENDFUNCTION
 ;   method's length (-1 for none); r9 256 bytes for the method's text
 PROTO void native_message(const uint8_t* line, size_t length, int64_t* facts, uint8_t* method)
 FUNCTION native_message, 4, rbx, rsi, rdi, r12
+    C_ARGUMENTS
     sub     rsp, LOCALS + MSG_size + 8 * ((MSG_size / 8 + 1) & 1)
     mov     rsi, rcx                    ; rsi: the line, rdi: the numbers, r12: the method
     mov     rdi, r8
@@ -144,6 +198,7 @@ ENDFUNCTION
 ; json_id_equal: whether two ids as written are the same id.
 PROTO int32_t native_id_equal(const uint8_t* a, size_t aLength, const uint8_t* b, size_t bLength)
 FUNCTION native_id_equal, 4
+    C_ARGUMENTS
     jmp     json_id_equal
 ENDFUNCTION
 
@@ -152,12 +207,14 @@ ENDFUNCTION
 ;   returns the value's address, or 0
 PROTO const uint8_t* native_member(const uint8_t* object, const uint8_t* end, const uint8_t* name, size_t length)
 FUNCTION native_member, 4
+    C_ARGUMENTS
     jmp     json_member
 ENDFUNCTION
 
 ; json_document: the end of the one JSON value a text holds, or 0.
 PROTO const uint8_t* native_document(const uint8_t* text, size_t length)
 FUNCTION native_document, 2
+    C_ARGUMENTS
     sub     rsp, 40
     call    json_document
     test    rax, rax
@@ -169,6 +226,7 @@ ENDFUNCTION
 ; json_escape: writes a text as a JSON string's content; returns its end.
 PROTO uint8_t* native_escape(uint8_t* destination, const uint8_t* text, size_t length)
 FUNCTION native_escape, 3
+    C_ARGUMENTS
     jmp     json_escape
 ENDFUNCTION
 
@@ -176,6 +234,7 @@ ENDFUNCTION
 ;   rcx text, rdx length, r8 bytes per piece (at least 1), r9 64 bytes for the digits
 PROTO void native_sha256(const uint8_t* text, size_t length, size_t piece, uint8_t* hex)
 FUNCTION native_sha256, 4, rbx, rsi, rdi, r12
+    C_ARGUMENTS
     sub     rsp, LOCALS + SHA_SIZE
     mov     rsi, rcx
     lea     rdi, [rcx + rdx]
@@ -203,8 +262,10 @@ FUNCTION native_sha256, 4, rbx, rsi, rdi, r12
 ENDFUNCTION
 
 ; parse_minutes: milliseconds, or -1.
-PROTO int64_t native_minutes(const uint16_t* text)
+;   rcx text of the system: UTF-16 on Windows, bytes elsewhere
+PROTO int64_t native_minutes(const void* text)
 FUNCTION native_minutes, 1
+    C_ARGUMENTS
     jmp     parse_minutes
 ENDFUNCTION
 
@@ -217,12 +278,14 @@ ENDFUNCTION
 
 PROTO void native_free(void* memory)
 FUNCTION native_free, 1
+    C_ARGUMENTS
     jmp     memory_free
 ENDFUNCTION
 
 ; fingerprint of the command line in an OPTIONS.
 PROTO void native_fingerprint(int64_t* options, uint8_t* hex)
 FUNCTION native_fingerprint, 2
+    C_ARGUMENTS
     jmp     fingerprint
 ENDFUNCTION
 
@@ -233,6 +296,7 @@ ENDFUNCTION
 ; One lookup belongs to the whole library: callers take turns (a lock in the tests).
 PROTO int64_t native_cached(const uint8_t* version, size_t length, int32_t tag, uint8_t* answer)
 FUNCTION native_cached, 4, rbx, rsi
+    C_ARGUMENTS
     sub     rsp, LOCALS + 24
     mov     ebx, r8d
     mov     rsi, r9
@@ -261,6 +325,7 @@ ENDFUNCTION
 ; utf8_check: 0 for a text that is not UTF-8, 1 for one that is, 3 when it is and holds control characters.
 PROTO int32_t native_utf8(const uint8_t* text, size_t length)
 FUNCTION native_utf8, 2
+    C_ARGUMENTS
     sub     rsp, 40
     call    utf8_check
     neg     eax                         ; all ones for a valid text: edx says nothing about any other
@@ -274,6 +339,7 @@ ENDFUNCTION
 ; cache_record: rcx RECORD*, six pointers and numbers in lazymcp.inc's order.
 PROTO void native_record(int64_t* record)
 FUNCTION native_record, 1
+    C_ARGUMENTS
     jmp     cache_record
 ENDFUNCTION
 
@@ -283,6 +349,7 @@ ENDFUNCTION
 ;   rdx's address: at least 65,536, in lent memory at least 1
 PROTO uint8_t* native_room(int64_t* buffer, int64_t* room)
 FUNCTION native_room, 2, rbx
+    C_ARGUMENTS
     sub     rsp, 32
     mov     rbx, rdx
     call    lines_room
@@ -294,6 +361,7 @@ ENDFUNCTION
 ;   native_next returns the next line, or 0; its length goes to rdx's address
 PROTO uint8_t* native_next(int64_t* buffer, int64_t* length)
 FUNCTION native_next, 2, rbx
+    C_ARGUMENTS
     sub     rsp, 32
     mov     rbx, rdx
     call    lines_next
@@ -305,6 +373,7 @@ ENDFUNCTION
 ;   native_rest returns the last, unfinished line, or 0
 PROTO uint8_t* native_rest(int64_t* buffer, int64_t* length)
 FUNCTION native_rest, 2, rbx
+    C_ARGUMENTS
     sub     rsp, 32
     mov     rbx, rdx
     call    lines_rest
@@ -315,26 +384,31 @@ ENDFUNCTION
 
 PROTO void native_compact(int64_t* buffer)
 FUNCTION native_compact, 1
+    C_ARGUMENTS
     jmp     lines_compact
 ENDFUNCTION
 
 PROTO void native_release(int64_t* buffer)
 FUNCTION native_release, 1
+    C_ARGUMENTS
     jmp     lines_free
 ENDFUNCTION
 
 ; The table of waiting ids: rcx four zeroed numbers (IDS).
 PROTO int32_t native_add(int64_t* table, const uint8_t* id, size_t length, int32_t tag)
 FUNCTION native_add, 4
+    C_ARGUMENTS
     jmp     ids_add
 ENDFUNCTION
 
 PROTO int32_t native_take(int64_t* table, const uint8_t* id, size_t length)
 FUNCTION native_take, 3
+    C_ARGUMENTS
     jmp     ids_take
 ENDFUNCTION
 
 PROTO void native_clear(int64_t* table)
 FUNCTION native_clear, 1
+    C_ARGUMENTS
     jmp     ids_clear
 ENDFUNCTION

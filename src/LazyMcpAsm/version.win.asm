@@ -1,5 +1,5 @@
 ; =============================================================================
-; version.asm - what Windows shows about this file: Explorer's details, Task
+; version.win.asm - what Windows shows about this file: Explorer's details, Task
 ; Manager's description, the version that is installed.
 ;
 ; Footgun: it says nothing certain about a running copy. An install renames the

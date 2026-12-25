@@ -152,8 +152,7 @@ public sealed class TransferTests : ProxyTest
         }
 
         Thread.Sleep(1500); // time enough to take in all of it
-        session.Process.Refresh();
-        Assert.InRange(session.Process.PrivateMemorySize64, 1, 8 << 20); // one line, and room for the next
+        Assert.InRange(Platform.Memory(session.Process), 1, 8 << 20); // one line, and room for the next
 
         session.StartReading();
         session.Send("""{"jsonrpc":"2.0","id":"late","method":"ping"}""");

@@ -20,7 +20,7 @@ namespace LazyMcpAsm.FakeServer;
 /// one write), <c>stderr</c> (writes <c>bytes</c> to stderr first),
 /// <c>noise</c> (lines that are no JSON-RPC, and one with CRLF), <c>arguments</c> (its own argument list, current
 /// folder and environment variable LAZYMCP_TEST),
-/// <c>child</c> (starts a process that keeps stdout open, and says its id), <c>mute</c> (closes stdout and stays),
+/// <c>child</c> (starts a process that keeps stdout open for a minute, and says its id), <c>mute</c> (closes stdout and stays),
 /// <c>deaf</c> (stops reading stdin for <c>ms</c>, or until the file <c>until</c> exists), <c>unfinished</c> (answers
 /// without a newline and leaves); every other name is echoed.</para>
 /// <para>As a companion (<c>--on-backend-start</c>) it is started with <c>--companion FILE</c> first: it writes its
@@ -196,14 +196,26 @@ internal static class Program
                 return null;
             case "child":
                 // Inherits this process's stdout, as a server's helper would, and outlives it if it can.
-                using (var child = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 60 127.0.0.1") { UseShellExecute = false })!)
+                var (program, arguments) = OperatingSystem.IsWindows() ? ("cmd.exe", "/c ping -n 60 127.0.0.1") : ("/bin/sleep", "60");
+                using (var child = Process.Start(new ProcessStartInfo(program, arguments) { UseShellExecute = false })!)
                 {
                     Reply(idRaw, Text($"child:{child.Id}"));
                 }
 
                 return null;
             case "mute":
-                CloseHandle(GetStdHandle(-11)); // closing the .NET stream would leave the handle open
+                // Closing the .NET stream would leave Windows' handle open. On the other systems .NET holds copies of
+                // stdout that nobody can reach; another program in this process's place has none of them.
+                if (OperatingSystem.IsWindows())
+                {
+                    CloseHandle(GetStdHandle(-11));
+                }
+                else
+                {
+                    CloseFile(1);
+                    Execute("/bin/sleep", ["sleep", "1000", null]);
+                }
+
                 Thread.Sleep(Timeout.Infinite);
                 return null;
             case "deaf":
@@ -236,6 +248,19 @@ internal static class Program
     /// <returns>Nonzero on success.</returns>
     [DllImport("kernel32.dll")]
     private static extern int CloseHandle(nint handle);
+
+    /// <summary>The C library's close, on Linux and macOS.</summary>
+    /// <param name="file">1 for stdout.</param>
+    /// <returns>0 on success.</returns>
+    [DllImport("libc", EntryPoint = "close")]
+    private static extern int CloseFile(int file);
+
+    /// <summary>The C library's execv: goes on as another program, with the same process id.</summary>
+    /// <param name="path">The program.</param>
+    /// <param name="arguments">Its arguments, its own name first and null last.</param>
+    /// <returns>Only when it failed.</returns>
+    [DllImport("libc", EntryPoint = "execv")]
+    private static extern int Execute([MarshalAs(UnmanagedType.LPUTF8Str)] string path, [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPUTF8Str)] string?[] arguments);
 
     /// <summary>Builds a tool result holding one text.</summary>
     /// <param name="text">The text.</param>

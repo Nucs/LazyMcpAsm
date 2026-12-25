@@ -1,5 +1,5 @@
 ; =============================================================================
-; nt.asm - reading, writing and opening files with ntdll's own functions.
+; nt.win.asm - reading, writing and opening files with ntdll's own functions.
 ;
 ; kernel32's ReadFile, WriteFile and CreateFileW end in NtReadFile, NtWriteFile
 ; and NtOpenFile. On the way they run through pages of kernel32 and KernelBase
@@ -31,8 +31,10 @@ struc OBJECT_ATTRIBUTES
     .security:      resq 1
     .quality:       resq 1
 endstruc
-%if UNICODE_STRING_size + OBJECT_ATTRIBUTES_size != NT_NAME_SIZE
-    %error lazymcp.inc gives NT_NAME_SIZE another size
+%ifndef ARM64                               ; read by the preprocessor alone then, which knows no sizes
+    %if UNICODE_STRING_size + OBJECT_ATTRIBUTES_size != NT_NAME_SIZE
+        %error windows.inc gives NT_NAME_SIZE another size
+    %endif
 %endif
 %define OBJ_CASE_INSENSITIVE    0x40
 %define NAME_LIMIT              32700       ; characters of a path that still fit a UNICODE_STRING with room to spare
@@ -67,7 +69,7 @@ PROC nt_transfer, 16, rbx
     xor     edx, edx                    ; no event and no completion routine
     xor     r8d, r8d
     xor     r9d, r9d
-    call    rax
+    CALL_ADDRESS rax, 9
     cmp     eax, STATUS_PENDING
     jne     .done
 .wait:

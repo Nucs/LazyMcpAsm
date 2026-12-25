@@ -1,10 +1,12 @@
-# CI - builds lazymcp.exe and holds it against everything that can prove it wrong:
-#   build    on two versions of Windows Server; both must produce the same file, byte for byte, which is also the file
-#            that a clone builds and that a release carries
-#   test     the whole suite on both, many of its tests against the C# proxy as well
-#   parity   random sessions, storms, damaged cache files and command lines, played to both programs: the same cases each
-#            time, so that a failure can be repeated; a run by hand plays more of them
-#   servers  five MCP servers from npm, asked directly and through both proxies
+# CI - builds lazymcp for its six platforms and holds it against everything that can prove it wrong:
+#   build    all six programs on Linux and on Windows; both must produce the same files, byte for byte, which are also the
+#            files that a clone builds and that a release carries. The Linux machine also packs the test suite for each
+#            platform, with the program in it
+#   test     that suite on every platform, on machines of that kind: Windows, Linux (Alpine as well, which has another C
+#            library) and macOS, on x64 and ARM64. Its log says what a waiting copy holds there ("KB in RAM")
+#   parity   random sessions, storms, damaged cache files and command lines, played to this program and to the C# proxy
+#            it took over from: the same cases each time, so that a failure can be repeated; a run by hand plays more
+#   servers  five MCP servers from npm, asked directly and through the proxy
 # Actions are pinned by commit.
 name: CI
 
@@ -29,13 +31,15 @@ env:
 
 jobs:
   build:
+    name: Build on ${{ matrix.os }}
     strategy:
       matrix:
-        os: [windows-2022, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
-    outputs:
-      windows-2022: ${{ steps.hash.outputs.windows-2022 }}
-      windows-2025: ${{ steps.hash.outputs.windows-2025 }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,57 +47,114 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
-      - name: Build lazymcp.exe
+      - name: Build the six programs
         run: dotnet build src/LazyMcpAsm/LazyMcpAsm.asmproj -c Release
-      - name: Its SHA-256
-        id: hash
-        shell: pwsh
+      # lazymcp-<platform>, as a release names them.
+      - name: Put them side by side
         run: |
-          $file = Get-Item src/LazyMcpAsm/bin/Release/freestanding/win-x64/lazymcp.exe
-          $hash = (Get-FileHash $file).Hash.ToLowerInvariant()
-          "${{ matrix.os }}=$hash" >> $env:GITHUB_OUTPUT
-          "lazymcp.exe on ${{ matrix.os }}: $($file.Length) bytes, SHA-256 ``$hash``" >> $env:GITHUB_STEP_SUMMARY
+          mkdir programs
+          for rid in win-x64 win-arm64 linux-x64 linux-arm64 osx-x64 osx-arm64; do
+            suffix=""; case $rid in win-*) suffix=.exe;; esac
+            cp src/LazyMcpAsm/bin/Release/*/$rid/lazymcp$suffix programs/lazymcp-$rid$suffix
+          done
+          cd programs
+          sha256sum -b * | tee ../sums-${{ matrix.os }}.txt
+          { echo "Built on ${{ matrix.os }}:"; echo; echo "| program | bytes | SHA-256 |"; echo "|---|---|---|"
+            for file in *; do echo "| $file | $(wc -c < $file) | \`$(sha256sum -b $file | cut -d' ' -f1)\` |"; done; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.os == 'windows-2025'
         with:
-          name: lazymcp
-          path: src/LazyMcpAsm/bin/Release/freestanding/win-x64/lazymcp.exe
+          name: sums-${{ matrix.os }}
+          path: sums-${{ matrix.os }}.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          name: programs
+          path: programs
+          if-no-files-found: error
+
+      # The suite holds a program for the platform it was built for: it must be the very file from above. A tar keeps what
+      # may be run apart from what may not, which an artifact does not.
+      - name: Pack the tests for every platform
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          mkdir tests-packed
+          for rid in win-x64 win-arm64 linux-x64 linux-musl-x64 linux-arm64 osx-x64 osx-arm64; do
+            dotnet build tests/LazyMcpAsm.Tests/LazyMcpAsm.Tests.csproj -c Release -r $rid -v q
+            out=tests/LazyMcpAsm.Tests/bin/Release/net10.0/$rid
+            suffix=""; case $rid in win-*) suffix=.exe;; esac
+            cmp $out/asm/lazymcp$suffix programs/lazymcp-${rid/-musl/}$suffix
+            tar -cf tests-packed/$rid.tar -C $out .
+          done
+          ls -l tests-packed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          name: tests
+          path: tests-packed
           if-no-files-found: error
 
   same:
-    name: Both machines built the same file
+    name: Both machines built the same files
     needs: build
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sums-*
+          merge-multiple: true
       - name: Compare
-        env:
-          ONE: ${{ needs.build.outputs.windows-2022 }}
-          TWO: ${{ needs.build.outputs.windows-2025 }}
         run: |
-          echo "$ONE"; echo "$TWO"
-          test -n "$ONE" && test "$ONE" = "$TWO"
+          cat sums-ubuntu-24.04.txt
+          test "$(wc -l < sums-ubuntu-24.04.txt)" = 6
+          diff sums-ubuntu-24.04.txt sums-windows-2025.txt
 
   test:
+    name: Test ${{ matrix.rid }} on ${{ matrix.on || matrix.os }}
+    needs: build
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        include:
+          - { rid: win-x64, os: windows-2022 }
+          - { rid: win-x64, os: windows-2025 }
+          - { rid: win-arm64, os: windows-11-arm }
+          - { rid: linux-x64, os: ubuntu-24.04 }
+          - { rid: linux-musl-x64, os: ubuntu-24.04, on: Alpine }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: osx-arm64, os: macos-15 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: matrix.on != 'Alpine'
         with:
           dotnet-version: "10.0.x"
-      - name: Build
-        run: dotnet build LazyMcpAsm.slnx -c Release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests
+          path: packed
+      - name: Unpack
+        run: mkdir suite && tar -xf packed/${{ matrix.rid }}.tar -C suite
       - name: Test
-        run: dotnet test --solution LazyMcpAsm.slnx -c Release --no-build
+        if: matrix.on != 'Alpine'
+        working-directory: suite
+        run: ./LazyMcpAsm.Tests -maxThreads 4 -showLiveOutput
+      # An ordinary user, because root may read what the tests lock away, and a first process that takes care of orphans, as
+      # every real system has.
+      - name: Test on Alpine
+        if: matrix.on == 'Alpine'
+        run: |
+          docker run --rm --init -v "$PWD/suite:/suite:ro" mcr.microsoft.com/dotnet/runtime:10.0-alpine sh -c '
+            cp -r /suite /tests && cd /tests && adduser -D tester && exec su tester -c "./LazyMcpAsm.Tests -maxThreads 4 -showLiveOutput"'
 
   parity:
     name: Parity, ${{ matrix.what }}
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -106,38 +167,53 @@ jobs:
     timeout-minutes: 60
     env:
       LAZYMCP_TWIN_SESSIONS: ${{ inputs.cases || '100' }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
-      - name: Build
-        run: dotnet build tests/LazyMcpAsm.Tests/LazyMcpAsm.Tests.csproj -c Release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests
+          path: packed
       - name: Play the same cases to both programs
-        working-directory: tests/LazyMcpAsm.Tests/bin/Release/net10.0
-        run: ./LazyMcpAsm.Tests.exe -method ${{ matrix.method }} -maxThreads 2
+        run: |
+          mkdir suite && tar -xf packed/win-x64.tar -C suite && cd suite
+          ./LazyMcpAsm.Tests -method ${{ matrix.method }} -maxThreads 2
 
   servers:
-    name: Real servers
-    runs-on: windows-2025
+    name: Real servers on ${{ matrix.os }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-2025 }
+          - { rid: linux-x64, os: ubuntu-24.04 }
+          - { rid: osx-arm64, os: macos-15 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: "10.0.x"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Build both proxies
-        run: dotnet build tests/LazyMcpAsm.Tests/LazyMcpAsm.Tests.csproj -c Release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: programs
       - name: Install the servers
         working-directory: tests/real-servers
         run: npm ci --no-audit --no-fund
-      - name: Ask them directly and through both proxies
+      - name: Ask them directly and through the proxy
         working-directory: tests/real-servers
-        run: node real.mjs assembly=../LazyMcpAsm.Tests/bin/Release/net10.0/asm/lazymcp.exe csharp=../LazyMcpAsm.Tests/bin/Release/net10.0/lazymcp-reference.exe
+        run: |
+          program=$(ls ../../programs/lazymcp-${{ matrix.rid }}*); chmod +x "$program"
+          node real.mjs assembly="$program"

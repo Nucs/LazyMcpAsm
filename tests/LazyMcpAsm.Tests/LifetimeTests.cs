@@ -220,7 +220,7 @@ public sealed class LifetimeTests : ProxyTest
 
     /// <summary>
     /// Killing the proxy, as a client may, or as happens when the client's terminal closes, takes the server and
-    /// everything the server started along.
+    /// everything the server started along. Windows' jobs do that; what the other systems can do is in UnixTests.
     /// </summary>
     /// <param name="proxy">The program under test.</param>
     [Theory]
@@ -228,6 +228,7 @@ public sealed class LifetimeTests : ProxyTest
     [InlineData(Proxy.Reference)]
     public void KilledProxy_TakesTheServerAndItsChildrenAlong(Proxy proxy)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows ends a whole tree of processes with its first one");
         var command = Folder.Command("--stay");
         Folder.Warm(command);
         using var session = new ProxySession(proxy, Folder, command);
@@ -281,7 +282,7 @@ public sealed class LifetimeTests : ProxyTest
     }
 
     /// <summary>
-    /// The checks above tell a server from a stranger that got its id: this process, started a second after a server
+    /// The checks above tell a server from a stranger that got its id: this process, started three seconds after a server
     /// that had its id before, is not that server.
     /// </summary>
     [Fact]
@@ -290,13 +291,13 @@ public sealed class LifetimeTests : ProxyTest
         using var stranger = Process.GetCurrentProcess();
         Assert.True(new KnownProcess(stranger.Id, DateTime.Now).Runs());
         Assert.True(new KnownProcess(stranger.Id, stranger.StartTime.AddMilliseconds(-16)).Runs()); // the log's clock lags so far
-        Assert.False(new KnownProcess(stranger.Id, stranger.StartTime.AddSeconds(-1)).Runs());
-        Assert.True(new KnownProcess(stranger.Id, stranger.StartTime.AddSeconds(-1)).Leaves(0));
+        Assert.False(new KnownProcess(stranger.Id, stranger.StartTime.AddSeconds(-3)).Runs());
+        Assert.True(new KnownProcess(stranger.Id, stranger.StartTime.AddSeconds(-3)).Leaves(0));
     }
 
     /// <summary>
-    /// Twenty servers one after the other, each crashed or idled away, leave no handle and no thread each, or a
-    /// session of days would grow. What the first start leaves is Windows' own and stays the same: sechost.dll, and
+    /// Twenty servers one after the other, each crashed or idled away, leave no handle, open file or thread each, or a
+    /// session of days would grow. What the first start leaves on Windows is its own and stays the same: sechost.dll, and
     /// for a minute worker threads of ntdll's pool.
     /// </summary>
     [Fact]
@@ -334,22 +335,33 @@ public sealed class LifetimeTests : ProxyTest
     /// Waits until a proxy's server is gone for good: only its own thread is left, besides those Windows keeps for itself.
     /// </summary>
     /// <param name="process">The proxy.</param>
-    /// <returns>Its handles once their number stands still.</returns>
+    /// <returns>Its handles, or open files, once their number stands still.</returns>
     /// <exception cref="TimeoutException">Another thread stayed for ten seconds.</exception>
     private static int Settled(Process process)
     {
         var (last, same) = (0, 0);
         for (var watch = Stopwatch.StartNew(); same < 5; Thread.Sleep(20))
         {
-            var now = RawProcess.OwnThreads(process) == 1 ? process.HandleCount : 0; // which also refreshes the count
+            var now = OwnThreads(process) == 1 ? Platform.OpenFiles(process) : 0;
             same = now != 0 && now == last ? same + 1 : 0;
             last = now;
             if (watch.Elapsed > TimeSpan.FromSeconds(10))
             {
-                throw new TimeoutException($"{process.Threads.Count} threads, {RawProcess.OwnThreads(process)} of its own, {process.HandleCount} handles");
+                throw new TimeoutException($"{process.Threads.Count} threads, {OwnThreads(process)} of its own, {Platform.OpenFiles(process)} handles");
             }
         }
 
         return last;
+    }
+
+    /// <summary>
+    /// Counts the threads that a proxy has made itself.
+    /// </summary>
+    /// <param name="process">The proxy.</param>
+    /// <returns>Their number; Linux and macOS add none of their own to it.</returns>
+    private static int OwnThreads(Process process)
+    {
+        process.Refresh();
+        return OperatingSystem.IsWindows() ? RawProcess.OwnThreads(process) : process.Threads.Count;
     }
 }

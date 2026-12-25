@@ -10,8 +10,12 @@ public sealed class BackendStartHookTests : IDisposable
     private static readonly string Cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "lazymcp-tests", Guid.NewGuid().ToString("N"));
 
-    /// <summary>Creates the per-test scratch folder.</summary>
-    public BackendStartHookTests() => Directory.CreateDirectory(_directory);
+    /// <summary>Creates the per-test scratch folder; skips the tests elsewhere than on Windows.</summary>
+    public BackendStartHookTests()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), Platform.ReferenceIsForWindows);
+        Directory.CreateDirectory(_directory);
+    }
 
     /// <summary>Every <c>{pid}</c> and <c>{name}</c> is replaced; other text stays verbatim.</summary>
     [Fact]

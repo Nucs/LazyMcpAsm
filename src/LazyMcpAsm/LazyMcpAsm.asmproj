@@ -1,23 +1,36 @@
 <Project Sdk="AsmFoundation.Sdk/0.5.0">
   <!--
-    lazymcp.exe: the lazy stdio MCP proxy, in x86-64 assembly (NASM) on AsmFoundation.Sdk. One copy runs per
-    MCP server in every open client session, and nearly all of them only ever wait, so the waiting state is
-    what this program is built for: one thread, no timer, no buffer, its working set given back to Windows.
-    It imports kernel32 and ntdll (ntdll.def) and nothing else, which leaves these two and KernelBase as the
-    only DLLs in the process: every further one would cost each copy private pages.
+    lazymcp: the lazy stdio MCP proxy, in x86-64 assembly (NASM) on AsmFoundation.Sdk. One copy runs per MCP
+    server in every open client session, and nearly all of them only ever wait, so the waiting state is what this
+    program is built for: one thread, no timer, no buffer.
+      win-x64, win-arm64       lazymcp.exe. It imports kernel32 and ntdll (ntdll.def) and nothing else, which leaves
+                               these two and KernelBase as the only DLLs in the process: every further one would cost
+                               each copy private pages.
+      linux-x64, linux-arm64   a static program that makes its system calls itself, so the same file runs on every
+                               distribution, those with musl (Alpine) included.
+      osx-x64, osx-arm64       a program on macOS' own C library: Apple allows no other way.
+    Any machine builds all six. The ARM64 programs have no source of their own: Arm64.targets translates this one.
+    Not WebAssembly, which the SDK builds as well: a program there cannot start another one.
   -->
   <PropertyGroup>
-    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <TargetFrameworks>freestanding;libc</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <AssemblyName>lazymcp</AssemblyName>
     <!-- NASM's warnings are errors. The repository's own list of C# codes does not apply here. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsAsErrors></WarningsAsErrors>
-    <!-- The repository's version (Directory.Build.props), as text and as numbers: version.asm, and the proxy's own
-         handshake. -->
-    <DefineConstants>$(DefineConstants);LAZYMCP_VERSION=$(Version);LAZYMCP_VERSION_NUMBERS=$(Version.Replace('.', ',')),0</DefineConstants>
+    <!-- The repository's version (Directory.Build.props), as text and as numbers: version.win.asm, and the proxy's own
+         handshake. On ARM64 only the translation reads them; llvm-mc would refuse a constant that is no number. -->
+    <SourceDefines>LAZYMCP_VERSION=$(Version);LAZYMCP_VERSION_NUMBERS=$(Version.Replace('.', ',')),0</SourceDefines>
+    <DefineConstants Condition="!$(RuntimeIdentifier.EndsWith('-arm64'))">$(DefineConstants);$(SourceDefines)</DefineConstants>
   </PropertyGroup>
-  <ItemGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'freestanding'">
+    <RuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'libc'">
+    <RuntimeIdentifiers>osx-x64;osx-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win-'))">
     <!-- GUI subsystem: Windows gives it no console, so no conhost.exe rides along with every copy. Stdio
          works all the same, because MCP clients pass pipe handles. -->
     <LinkerArg Include="-subsystem:windows" />
@@ -26,5 +39,18 @@
     <LinkerArg Include="-stack:262144,4096" />
     <LinkerArg Include="-heap:65536,4096" />
   </ItemGroup>
-  <Import Project="ntdll.targets" />
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('linux-'))">
+    <!-- No symbols: they take four times the room of the program. -->
+    <LinkerArg Include="-s" />
+  </ItemGroup>
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('osx-'))">
+    <!-- The same, as ld64 says it. -->
+    <LinkerArg Include="-x" />
+    <LinkerArg Include="-S" />
+    <!-- Functions of macOS' C library that the SDK's list does not have. -->
+    <AsmLibcSymbol Include="setpgid;wait4;waitid;realpath$DARWIN_EXTSN" />
+    <AsmLibcSymbol Include="fstat$INODE64;stat$INODE64" Condition="'$(RuntimeIdentifier)' == 'osx-x64'" />
+  </ItemGroup>
+  <Import Project="ntdll.targets" Condition="$(RuntimeIdentifier.StartsWith('win-'))" />
+  <Import Project="../../tools/Arm64.targets" />
 </Project>

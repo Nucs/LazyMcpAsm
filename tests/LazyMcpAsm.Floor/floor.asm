@@ -10,7 +10,14 @@
 ; it waits by what this one does (RawStdioTests). It is linked like lazymcp.exe,
 ; and never shipped.
 ; =============================================================================
+%ifdef ARM64                            ; tools/Arm64.cs has to know how many arguments each takes
+@import GetStdHandle, 1
+@import ReadFile, 5
+@import WriteFile, 5
+@import ExitProcess, 1
+%else
 extern GetStdHandle, ReadFile, WriteFile, ExitProcess
+%endif
 
 %define ROOM        4096                ; bytes of a read: more than a greeting has
 

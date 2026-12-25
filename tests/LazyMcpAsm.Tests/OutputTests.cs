@@ -20,6 +20,9 @@ namespace LazyMcpAsm.Tests;
 [SupportedOSPlatform("windows")]
 public sealed class OutputTests : ProxyTest
 {
+    /// <summary>Skips the tests elsewhere: they stand on Windows' named pipes.</summary>
+    public OutputTests() => Assert.SkipUnless(OperatingSystem.IsWindows(), "about Windows' named pipes");
+
     /// <summary>
     /// The greeting of a client that sends everything at once is answered with one write: its three answers are one
     /// message in a pipe that keeps messages apart.

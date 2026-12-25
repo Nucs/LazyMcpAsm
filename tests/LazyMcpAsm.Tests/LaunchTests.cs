@@ -6,6 +6,9 @@ namespace LazyMcpAsm.Tests;
 /// <summary>How the server and its companion are started: arguments, folder, environment, and what happens when it fails.</summary>
 public sealed class LaunchTests : ProxyTest
 {
+    /// <summary>Why a test of a command file runs on Windows only: UnixTests has its counterpart, scripts.</summary>
+    private const string OnlyWindows = "command files are Windows'";
+
     /// <summary>
     /// The server gets exactly the arguments, folder and environment the client gave: it cannot tell that a proxy
     /// stands before it.
@@ -26,7 +29,7 @@ public sealed class LaunchTests : ProxyTest
         Assert.Equal(0, session.End());
     }
 
-    /// <summary>A program given by its bare name is looked up as Windows does it, on the client's PATH.</summary>
+    /// <summary>A program given by its bare name is looked up as the system does it, on the client's PATH.</summary>
     /// <param name="proxy">The program under test.</param>
     [Theory]
     [InlineData(Proxy.Assembly)]
@@ -34,7 +37,7 @@ public sealed class LaunchTests : ProxyTest
     public void ProgramWithoutAFolder_IsFoundOnThePath(Proxy proxy)
     {
         string[] command = ["fake-server", "--record", Folder.Record];
-        var path = AppContext.BaseDirectory + ";" + Environment.GetEnvironmentVariable("PATH");
+        var path = AppContext.BaseDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
         using var session = new ProxySession(proxy, Folder, command, variables: [("PATH", path)]);
         Assert.Equal("echo:x", session.Call("1", "x"));
         Assert.Equal(0, session.End());
@@ -47,6 +50,7 @@ public sealed class LaunchTests : ProxyTest
     [InlineData(Proxy.Reference)]
     public void BatchFile_WorksAsAServer(Proxy proxy)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), OnlyWindows);
         var shim = Path.Combine(Folder.Root, "server shim.cmd");
         File.WriteAllText(shim, $"@\"{SessionFolder.Server}\" --record \"{Folder.Record}\" %*\r\n");
         using var session = new ProxySession(proxy, Folder, [shim, "two words"]);
@@ -72,6 +76,7 @@ public sealed class LaunchTests : ProxyTest
     [InlineData("my.server-1.2", "my.server-1.2.cmd")]
     public void CommandFileWithoutAFolder_IsFoundOnThePathAlone(string name, string file)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), OnlyWindows);
         var folder = Directory.CreateDirectory(Path.Combine(Folder.Root, "on the path")).FullName;
         File.WriteAllText(Path.Combine(folder, "its file.txt"), "");
         File.WriteAllText(Path.Combine(folder, file), $"@if not exist \"%~dp0its file.txt\" exit /b 9\r\n@\"{SessionFolder.Server}\" --record \"{Folder.Record}\" %*\r\n");
@@ -87,6 +92,7 @@ public sealed class LaunchTests : ProxyTest
     [Fact]
     public void ProgramWithoutAFolder_WinsOverACommandFile()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), OnlyWindows);
         var folder = Directory.CreateDirectory(Path.Combine(Folder.Root, "first")).FullName;
         File.WriteAllText(Path.Combine(folder, "fake-server.cmd"), "@exit /b 7\r\n");
         var path = $"{folder};{AppContext.BaseDirectory};{Environment.GetEnvironmentVariable("PATH")}";
@@ -120,14 +126,14 @@ public sealed class LaunchTests : ProxyTest
         Assert.Empty(session.Rest());
     }
 
-    /// <summary>A program Windows refuses to run gives its reason in words, too.</summary>
+    /// <summary>A program the system refuses to run gives its reason in words, too.</summary>
     [Fact]
-    public void ProgramThatIsNone_FailsTheCall_WithWindowsReason()
+    public void ProgramThatIsNone_FailsTheCall_WithTheSystemsReason()
     {
         var broken = Path.Combine(Folder.Root, "broken.exe");
         File.WriteAllText(broken, "this is no program");
         using var session = new ProxySession(Proxy.Assembly, Folder, [broken]);
-        // Windows' own sentence, in the user's language, as .NET gets it for the same file.
+        // The system's own sentence, on Windows in the user's language, as .NET gets it for the same file.
         var code = Assert.Throws<System.ComponentModel.Win32Exception>(() => Process.Start(new ProcessStartInfo(broken) { UseShellExecute = false })).NativeErrorCode;
         var expected = new System.ComponentModel.Win32Exception(code).Message;
         Assert.Equal($"error: lazymcp: the MCP server could not be started: cannot start '{broken}': {expected}", session.Call("1", "x"));
@@ -135,9 +141,9 @@ public sealed class LaunchTests : ProxyTest
     }
 
     /// <summary>
-    /// A bad command line ends the program with code 2, and lazymcp.log in the user's folder says why: there is no
-    /// console to say it on. Not run for the reference, which asks Windows for that folder and not the environment:
-    /// it would write into the user's real log.
+    /// A bad command line ends the program with code 2, and lazymcp.log in the user's folder says why: Windows gives it no
+    /// console to say it on. Elsewhere it is said on stderr as well. Not run for the reference, which asks Windows for
+    /// that folder and not the environment: it would write into the user's real log.
     /// </summary>
     [Fact]
     public void BadCommandLine_LeavesWithCodeTwo_AndSaysWhy()
@@ -147,10 +153,13 @@ public sealed class LaunchTests : ProxyTest
             ([], "--name is required and may only contain letters, digits, '.', '_' and '-'"), (["--name", "x"], "missing backend command: append '-- <command> [args...]'"),
             (["--name", "é x", "--bogus", "1", "--", "node"], "unknown option '--bogus'"), (["--name", "x", "--idle-minutes", "-3", "--", "node"], "--idle-minutes must be a non-negative number, got '-3'"),
         ];
-        foreach (var (arguments, _) in cases)
+        foreach (var (arguments, reason) in cases)
         {
-            var start = new ProcessStartInfo(ProxySession.PathOf(Proxy.Assembly)) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true };
-            start.Environment["LOCALAPPDATA"] = Folder.Root;
+            var start = new ProcessStartInfo(ProxySession.PathOf(Proxy.Assembly))
+            {
+                UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = !OperatingSystem.IsWindows(),
+            };
+            start.Environment["LOCALAPPDATA"] = start.Environment["XDG_STATE_HOME"] = start.Environment["HOME"] = Folder.Root;
             foreach (var argument in arguments)
             {
                 start.ArgumentList.Add(argument);
@@ -160,9 +169,13 @@ public sealed class LaunchTests : ProxyTest
             Assert.True(process.WaitForExit(20_000));
             Assert.Equal(2, process.ExitCode);
             Assert.Equal("", process.StandardOutput.ReadToEnd());
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.StartsWith($"lazymcp: {reason}\nusage: lazymcp --name <id>", process.StandardError.ReadToEnd());
+            }
         }
 
-        var log = File.ReadAllLines(Path.Combine(Folder.Root, "LazyMcp", "logs", "lazymcp.log"));
+        var log = File.ReadAllLines(Path.Combine(Folder.Root, OperatingSystem.IsWindows() ? @"LazyMcp\logs" : OperatingSystem.IsMacOS() ? "Library/Logs/LazyMcp" : "lazymcp", "lazymcp.log"));
         Assert.Equal(cases.Length, log.Length);
         for (var i = 0; i < cases.Length; i++)
         {
@@ -194,7 +207,7 @@ public sealed class LaunchTests : ProxyTest
         Assert.Equal("echo:x", session.Call("2", "x"));
         Folder.WaitForEvent("companion pid");
         var server = Folder.Servers()[0];
-        Assert.Contains("backend pid N: on-backend-start companion pid N started (fake-server.exe)", Folder.Events());
+        Assert.Contains($"backend pid N: on-backend-start companion pid N started ({Path.GetFileName(SessionFolder.Server)})", Folder.Events());
         var lines = ReadWhenThere(report.Replace("{pid}", $"{server.Id}"));
         Assert.Equal(["--server", $"{server.Id}", "--for", "fake", $"fake: {server.Id}{{pi", "{", "{}"], lines[1..]);
         var companion = new KnownProcess(int.Parse(lines[0]), DateTime.Now);
@@ -219,10 +232,11 @@ public sealed class LaunchTests : ProxyTest
     {
         var command = Folder.Command();
         Folder.Warm(command);
-        using var session = new ProxySession(proxy, Folder, command, options: ["--on-backend-start", @"C:\no such\watcher.exe"]);
+        var missing = OperatingSystem.IsWindows() ? @"C:\no such\watcher.exe" : "/no such/watcher";
+        using var session = new ProxySession(proxy, Folder, command, options: ["--on-backend-start", missing]);
         session.Initialize();
         Assert.Equal("echo:x", session.Call("1", "x"));
-        Folder.WaitForEvent(@"on-backend-start companion 'C:\no such\watcher.exe' failed to start: ");
+        Folder.WaitForEvent($"on-backend-start companion '{missing}' failed to start: ");
         Assert.Equal("echo:y", session.Call("2", "y"));
         Assert.Equal(0, session.End());
     }

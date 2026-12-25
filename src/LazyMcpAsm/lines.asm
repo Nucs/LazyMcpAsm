@@ -17,7 +17,7 @@ section .text
 ; The room is at least LINE_ROOM. Only memory that the owner lent has less: at
 ; least one byte, because a line that fills it moves to memory of the buffer's
 ; own. That is on purpose: Windows touches every page of the room a read is
-; given, however little arrives.
+; given, however little arrives, and nobody else needs more for a greeting.
 ; -----------------------------------------------------------------------------
 PROC lines_room, 0, rbx, rsi, rdi, r12, r13
     mov     rbx, rcx
@@ -42,11 +42,8 @@ PROC lines_room, 0, rbx, rsi, rdi, r12, r13
     mov     qword [rbx + LINEBUF.committed], LINE_LENT
     jmp     .ready
 .reserve:
-    xor     ecx, ecx
-    mov     edx, LINE_LIMIT             ; an address range, not memory: committed as it is needed
-    mov     r8d, MEM_RESERVE
-    mov     r9d, PAGE_READWRITE
-    call    VirtualAlloc
+    mov     ecx, LINE_LIMIT             ; an address range, not memory: committed as it is needed
+    call    memory_reserve
     test    rax, rax
     jz      .none
     mov     r12, [rbx + LINEBUF.start]  ; all zero in an empty buffer: nothing moves then
@@ -79,10 +76,8 @@ PROC lines_room, 0, rbx, rsi, rdi, r12, r13
     add     rcx, rdi
     mov     rdx, rsi
     sub     rdx, rdi
-    mov     r8d, MEM_COMMIT
-    mov     r9d, PAGE_READWRITE
-    call    VirtualAlloc
-    test    rax, rax
+    call    memory_commit
+    test    eax, eax
     jz      .none
     mov     [rbx + LINEBUF.committed], rsi
     mov     rcx, [rbx + LINEBUF.start]
@@ -164,8 +159,7 @@ PROC lines_compact, 0, rbx
     sub     rdx, LINE_KEEP
     jbe     .done
     add     rcx, LINE_KEEP
-    mov     r8d, MEM_DECOMMIT
-    call    VirtualFree
+    call    memory_shrink
     mov     qword [rbx + LINEBUF.committed], LINE_KEEP
 .done:
     LEAVE_PROC

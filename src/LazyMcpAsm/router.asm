@@ -26,8 +26,9 @@
 ; starts to send something new at session start, the log shows it as
 ; "started (on demand: <method>)" and it belongs into this table.
 ;
-; All state is under router_lock. The main thread routes the client's lines,
-; a server's thread that server's lines.
+; On Windows all state is under router_lock: the main thread routes the client's
+; lines, a server's thread that server's lines. On Linux and macOS one thread does
+; both, and ENTER_LOCK and LEAVE_LOCK are nothing.
 ; =============================================================================
 %define IN_ROUTER
 %include "lazymcp.inc"
@@ -67,17 +68,20 @@ TEXT level_line, '{"jsonrpc":"2.0","id":%s,"method":"logging/setLevel","params":
 
 section .bss
 alignb 8
-global router_lock, router_ctx, router_params, router_version, router_version_length
+global router_ctx, router_params, router_version, router_version_length
 global router_level, router_replay, router_greeted, idle_timeout
+%ifdef WINDOWS
+global router_lock
 router_lock:            resq 1          ; SRWLOCK over everything below, and over a CTX in router_ctx
+%endif
 router_ctx:             resq 1          ; the running server, 0 in the waiting state
 router_version:         resq 1          ; the protocol version of the client's initialize, without
 router_version_length:  resq 1          ;   quotes: points into router_params, or at default_version
-idle_timeout:           resq 1          ; milliseconds, 0 for never; set once by main.asm
+idle_timeout:           resq 1          ; milliseconds, 0 for never; set once by main.*.asm
 request_counter:        resq 1          ; numbers the proxy's own requests
 router_replay:          resd 1          ; 1: a new server must be told the log level
 router_greeted:         resd 1          ; 1: the client has asked for more than a greeting contains, so its
-                                        ;   next message may be hours away (main.asm)
+                                        ;   next message may be hours away (main.*.asm)
 alignb 8
 router_params:          resb KEPT_size  ; "params" of the client's initialize, for its replays
 router_level:           resb KEPT_size  ; "params" of its last logging/setLevel
@@ -136,7 +140,7 @@ ENDFUNCTION
 ; -----------------------------------------------------------------------------
 ; router_forget(ctx) - takes a server out of the routing: the next request
 ; starts a new one, and this one's late lines are dropped. router_lock is held.
-;   rcx CTX*; its thread goes on and stops the server
+;   rcx CTX*; whoever runs it goes on and stops the server
 ; -----------------------------------------------------------------------------
 HIDDEN_FUNCTION router_forget, 1
     mov     dword [rcx + CTX.detached], 1
@@ -184,8 +188,8 @@ ENDFUNCTION
 ; route_client(line, length) - handles one line from the client.
 ;   rcx the line, rdx its length; a newline follows it in memory
 ; Never waits for a server or for the client. It reads the cache file, and it
-; may start a server's thread. The caller ends the lookup (cache_close) when it
-; has no more lines at hand.
+; may say that a server is to be started (server_begin). The caller ends the
+; lookup (cache_close) when it has no more lines at hand.
 ; -----------------------------------------------------------------------------
 PROC route_client, MSG_size, rbx, rsi, rdi, r12, r13, r14, r15
     mov     rsi, rcx                    ; rsi, rdi: the line
@@ -195,8 +199,7 @@ PROC route_client, MSG_size, rbx, rsi, rdi, r12, r13, r14, r15
     mov     rdx, rsi
     mov     r8, rdi
     call    json_message
-    lea     rcx, [router_lock]
-    call    AcquireSRWLockExclusive
+    ENTER_LOCK router_lock
     cmp     qword [router_version], 0   ; a client may call before it has introduced itself
     jne     .versioned
     lea     rax, [default_version]
@@ -372,8 +375,7 @@ PROC route_client, MSG_size, rbx, rsi, rdi, r12, r13, r14, r15
     jmp     .pass
 
 .unlock:
-    lea     rcx, [router_lock]
-    call    ReleaseSRWLockExclusive
+    LEAVE_LOCK router_lock
     LEAVE_PROC
 
 .answer_from_cache:                     ; answers with what the cache has for r13d; eax = 1 when it could
@@ -423,36 +425,6 @@ PROC route_client, MSG_size, rbx, rsi, rdi, r12, r13, r14, r15
 ENDPROC
 
 ; -----------------------------------------------------------------------------
-; session_end() - ends a session whose client has left: stops the server, waits
-; until it is gone, and until the client has taken what was still on its way.
-; -----------------------------------------------------------------------------
-%define STOP_WAIT       10000           ; ms: longer than a server's thread needs to end it
-
-PROC session_end, 0, rbx
-    lea     rcx, [router_lock]
-    call    AcquireSRWLockExclusive
-    xor     ebx, ebx                    ; rbx: the server's thread
-    mov     rcx, [router_ctx]
-    test    rcx, rcx
-    jz      .stopped
-    call    backend_stop
-    mov     rbx, rax
-.stopped:
-    lea     rcx, [router_lock]
-    call    ReleaseSRWLockExclusive
-    test    rbx, rbx
-    jz      .flush
-    mov     rcx, rbx
-    mov     edx, STOP_WAIT
-    call    WaitForSingleObject
-    mov     rcx, rbx
-    call    CloseHandle
-.flush:
-    call    out_finish
-    LEAVE_PROC
-ENDPROC
-
-; -----------------------------------------------------------------------------
 ; pass_on(ctx, line, length) - gives the client one of a server's lines, in one
 ; write with those before it when they lie right in front of it: what a server
 ; sent at once reaches the client at once. A write costs this process and the
@@ -486,7 +458,8 @@ ENDPROC
 ; -----------------------------------------------------------------------------
 ; pass_end(ctx) - sends the lines pass_on has collected, if any.
 ;   rcx CTX*; runs on the server's thread, without router_lock, and waits until
-;   the client has taken them
+;   the client has taken them, or has a copy made of what it does not take now
+;   (out_write)
 ; -----------------------------------------------------------------------------
 PROC pass_end, 0
     mov     rax, [rcx + CTX.passing]
@@ -505,8 +478,8 @@ ENDPROC
 ; -----------------------------------------------------------------------------
 ; route_backend(ctx, line, length) - handles one line from a server.
 ;   rcx CTX*, rdx the line, r8 its length; a newline follows it in memory
-; Runs on that server's thread, and may wait there for the client to read.
-; Every line is passed on as it is, valid or not, except the answers to the
+; Runs on that server's thread, and may wait there for the client to read (or
+; not: out_write). Every line is passed on as it is, valid or not, except the answers to the
 ; proxy's own requests. The caller ends with pass_end when it has no more lines
 ; at hand.
 ; -----------------------------------------------------------------------------
@@ -522,11 +495,10 @@ PROC route_backend, B_VERSION + VERSION_ROOM, rbx, rsi, rdi, r12, r13
     lea     rbx, [LOCAL(B_MESSAGE)]
     mov     rcx, rbx
     call    json_message
-    lea     rcx, [router_lock]
-    call    AcquireSRWLockExclusive
+    ENTER_LOCK router_lock
     cmp     dword [r12 + CTX.detached], 0
     jne     .drop                       ; it is being stopped: the client was answered already
-    call    GetTickCount64
+    call    now_ms
     mov     [r12 + CTX.last], rax
     mov     r13d, TAG_NONE
     mov     eax, [rbx + MSG.kind]
@@ -556,8 +528,7 @@ PROC route_backend, B_VERSION + VERSION_ROOM, rbx, rsi, rdi, r12, r13
     jz      .not_level
     mov     dword [r12 + CTX.levelPending], 0
 .drop:                                  ; the client never asked for this one
-    lea     rcx, [router_lock]
-    call    ReleaseSRWLockExclusive
+    LEAVE_LOCK router_lock
     LEAVE_PROC
 
 .not_level:
@@ -588,8 +559,7 @@ PROC route_backend, B_VERSION + VERSION_ROOM, rbx, rsi, rdi, r12, r13
     mov     r9d, TAG_NONE
     call    ids_add
 .pass:
-    lea     rcx, [router_lock]
-    call    ReleaseSRWLockExclusive
+    LEAVE_LOCK router_lock
     mov     rcx, r12
     mov     rdx, rsi
     lea     r8, [rdi + 1]
@@ -604,8 +574,7 @@ PROC route_backend, B_VERSION + VERSION_ROOM, rbx, rsi, rdi, r12, r13
 
 .hello:                                 ; the server answered the proxy's own initialize
     mov     dword [r12 + CTX.helloPending], 0
-    lea     rcx, [router_lock]
-    call    ReleaseSRWLockExclusive
+    LEAVE_LOCK router_lock
     mov     rcx, r12
     call    pass_end                    ; what the server said before that goes before what follows from it
     cmp     dword [rbx + MSG.failed], 0
@@ -662,8 +631,7 @@ ENDPROC
 ; -----------------------------------------------------------------------------
 PROC handshake_done, 40, rbx, rsi, rdi
     mov     rbx, rcx
-    lea     rcx, [router_lock]
-    call    AcquireSRWLockExclusive
+    ENTER_LOCK router_lock
     mov     ecx, initialized_line_length
     call    block_new
     test    rax, rax
@@ -714,8 +682,7 @@ PROC handshake_done, 40, rbx, rsi, rdi
     mov     dword [rbx + CTX.levelPending], 1
 .ready:
     mov     dword [rbx + CTX.state], STATE_READY
-    lea     rcx, [router_lock]
-    call    ReleaseSRWLockExclusive
+    LEAVE_LOCK router_lock
     mov     rcx, rbx
     call    backend_send
     LEAVE_PROC

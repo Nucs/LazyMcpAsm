@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text;
 using LazyMcpAsm.Native;
 
@@ -13,6 +14,9 @@ namespace LazyMcpAsm.Tests;
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class RawStdioTests : ProxyTest
 {
+    /// <summary>Skips the tests elsewhere: they stand on Windows' pipes, jobs and counters.</summary>
+    public RawStdioTests() => Assert.SkipUnless(OperatingSystem.IsWindows(), "about Windows' pipes and jobs; UnixTests has its counterparts");
+
     /// <summary>
     /// Pipes opened for overlapped use and pipes that keep messages apart work like ordinary ones. Node opens the
     /// first kind on request; reading one without an OVERLAPPED would return garbage. Not run for the reference, whose
@@ -156,7 +160,7 @@ public sealed class RawStdioTests : ProxyTest
         using var output = new AnonymousPipeServerStream(PipeDirection.In);
         using var probe = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
         var line = "lazymcp.exe " + string.Join(' ', ((string[])["--name", "fake", "--cache-dir", Folder.Cache, "--log-dir", Folder.Logs, "--", .. command]).Select(CRuntime.Quote));
-        using (new NativeOptions(line)) // holds the library's one command line for this test
+        using (NativeOptions.OfLine(line)) // holds the library's one command line for this test
         {
             Exports.NativeSessionOpen((void*)output.ClientSafePipeHandle.DangerousGetHandle(), 0, 1);
             var call = Encoding.UTF8.GetBytes("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x"}}""" + "\n");
@@ -233,6 +237,11 @@ public sealed class RawStdioTests : ProxyTest
         Thread.Sleep(4000);
         var after = RawProcess.Snapshot();
 
+        Say("empty", after[empty.Id]);
+        Say("fresh", after[fresh.Process.Id]);
+        Say("after a server", after[stopped.Process.Id]);
+        Say("with a server", after[running.Process.Id]);
+
         // A visitor stays for a while, so the empty program's threads tell of one that came before the first look, too.
         var (calm, still) = (before[empty.Id], after[empty.Id]);
         var alone = still.Threads == 1 && still.Switches == calm.Switches && still.Cycles == calm.Cycles;
@@ -287,6 +296,7 @@ public sealed class RawStdioTests : ProxyTest
             {
                 RawProcess.RunThread(session.Process, "GetTickCount64"); // returns once Windows has taken the thread down
                 row = RawProcess.Snapshot()[session.Process.Id];
+                Say("after a thread", row);
             }
 
             AssertNearlyEmpty(row);
@@ -297,12 +307,22 @@ public sealed class RawStdioTests : ProxyTest
     }
 
     /// <summary>
-    /// Tells whether a waiting proxy has given its pages back. A thread that leaves keeps 44 to 64 KB of the proxy's own
-    /// in RAM for its last steps, and 172 to 200 KB in all; one that gives nothing back leaves 124 and 376 or more.
+    /// Tells whether a waiting proxy has given its pages back. A thread that leaves keeps 44 to 76 KB of the proxy's own
+    /// in RAM for its last steps, and 168 to 216 KB in all; one that gives nothing back leaves 124 and 376 or more. On
+    /// ARM64 Windows' own share is larger: up to 92 and 328 KB, against 120 and 420.
     /// </summary>
     /// <param name="row">The kernel's numbers about it.</param>
     /// <returns>Whether it has.</returns>
-    private static bool IsNearlyEmpty(RawProcess.Row row) => row.PrivateWorkingSet <= 100 << 10 && row.WorkingSet <= 300 << 10;
+    private static bool IsNearlyEmpty(RawProcess.Row row) =>
+        row.PrivateWorkingSet <= 100 << 10 && row.WorkingSet <= (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 370 : 300) << 10;
+
+    /// <summary>
+    /// Writes a process's numbers into the test's output, which the runner shows with -showLiveOutput.
+    /// </summary>
+    /// <param name="what">Which process.</param>
+    /// <param name="row">The kernel's numbers about it.</param>
+    private static void Say(string what, RawProcess.Row row) =>
+        TestContext.Current.TestOutputHelper?.WriteLine($"{what}: {row.PrivateWorkingSet >> 10} KB in RAM of its own, {row.WorkingSet >> 10} KB in all, {row.Commit >> 10} KB committed, {row.Threads} threads");
 
     /// <summary>
     /// Checks that a waiting proxy has given its pages back.

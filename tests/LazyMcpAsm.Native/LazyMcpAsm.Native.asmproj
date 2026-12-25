@@ -1,24 +1,37 @@
 <Project Sdk="AsmFoundation.Sdk/0.5.0">
   <!--
-    The parts of lazymcp.exe as a DLL, so that .NET can call them one by one: the same source files,
+    The parts of lazymcp as a shared library, so that .NET can call them one by one: the same source files,
     assembled again with nothing changed, plus exports.asm. The tests compare them with .NET's own JSON
-    parser, hash and numbers and with the C# reference proxy, millions of cases in a few seconds.
+    parser, hash and numbers and with the C# reference proxy, millions of cases in a few seconds. On ARM64 they are
+    also the test of tools/Arm64.cs, which made that code from the x86-64 source.
     Never shipped.
   -->
   <PropertyGroup>
-    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <TargetFrameworks>freestanding;libc</TargetFrameworks>
     <AssemblyName>lazymcp-native</AssemblyName>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsAsErrors></WarningsAsErrors>
-    <!-- The repository's version (Directory.Build.props), as text and as numbers: version.asm, and the proxy's own
-         handshake. -->
-    <DefineConstants>$(DefineConstants);LAZYMCP_VERSION=$(Version);LAZYMCP_VERSION_NUMBERS=$(Version.Replace('.', ',')),0</DefineConstants>
+    <!-- As in LazyMcpAsm.asmproj. -->
+    <SourceDefines>LAZYMCP_VERSION=$(Version);LAZYMCP_VERSION_NUMBERS=$(Version.Replace('.', ',')),0</SourceDefines>
+    <DefineConstants Condition="!$(RuntimeIdentifier.EndsWith('-arm64'))">$(DefineConstants);$(SourceDefines)</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'freestanding'">
+    <RuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'libc'">
+    <RuntimeIdentifiers>osx-x64;osx-arm64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
     <!-- Everything but the entry point, which needs a process of its own, and the program's file details. -->
-    <Compile Include="../../src/LazyMcpAsm/*.asm" Exclude="../../src/LazyMcpAsm/main.asm;../../src/LazyMcpAsm/version.asm" />
+    <Compile Include="../../src/LazyMcpAsm/*.asm" Exclude="../../src/LazyMcpAsm/main.*.asm;../../src/LazyMcpAsm/version.win.asm" />
+    <Compile Include="../../src/LazyMcpAsm/kernel.*.s" />
     <AsmIncludeDirectory Include="../../src/LazyMcpAsm/" />
     <None Include="../../src/LazyMcpAsm/*.inc" />
   </ItemGroup>
-  <Import Project="../../src/LazyMcpAsm/ntdll.targets" />
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('osx-'))">
+    <AsmLibcSymbol Include="setpgid;wait4;waitid;realpath$DARWIN_EXTSN" />
+    <AsmLibcSymbol Include="fstat$INODE64;stat$INODE64" Condition="'$(RuntimeIdentifier)' == 'osx-x64'" />
+  </ItemGroup>
+  <Import Project="../../src/LazyMcpAsm/ntdll.targets" Condition="$(RuntimeIdentifier.StartsWith('win-'))" />
+  <Import Project="../../tools/Arm64.targets" />
 </Project>

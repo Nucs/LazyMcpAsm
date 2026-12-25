@@ -18,8 +18,10 @@ internal readonly record struct KnownProcess(int Id, DateTime SeenAt)
     /// <summary>
     /// How far <see cref="SeenAt"/> may lie before the start and still mean the same process. The log's clock moves in
     /// steps of up to 16 ms while the start's time is exact, so an event can bear a time before the start it tells of.
+    /// Linux and macOS count the start from the system's own, which .NET only knows roughly; but they give an id again
+    /// after tens of thousands of others, so more room does no harm there.
     /// </summary>
-    private static readonly TimeSpan ClockStep = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan ClockStep = TimeSpan.FromMilliseconds(OperatingSystem.IsWindows() ? 50 : 2000);
 
     /// <summary>
     /// Tells whether this very process still runs.

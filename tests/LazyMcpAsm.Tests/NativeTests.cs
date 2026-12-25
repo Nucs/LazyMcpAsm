@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using LazyMcpAsm.Native;
 
 namespace LazyMcpAsm.Tests;
@@ -12,21 +13,37 @@ namespace LazyMcpAsm.Tests;
 /// </summary>
 internal sealed unsafe class GuardedText : IDisposable
 {
-    private const uint Reserve = 0x2000, Commit = 0x1000, Release = 0x8000, ReadWrite = 4;
+    private const uint Reserve = 0x2000, Commit = 0x1000, Release = 0x8000, ReadWrite = 4; // Windows
+    private const int ReadAndWrite = 3, Private = 2; // the other systems; what says "no file" is another number on macOS
+    private static readonly int NoFile = OperatingSystem.IsMacOS() ? 0x1000 : 0x20;
     private readonly byte* _memory;
+    private readonly int _size;
 
     /// <summary>
     /// Copies bytes in front of a guard page.
     /// </summary>
     /// <param name="bytes">The bytes; may be empty.</param>
-    /// <exception cref="OutOfMemoryException">Windows gave no memory.</exception>
+    /// <exception cref="OutOfMemoryException">The system gave no memory.</exception>
     public GuardedText(ReadOnlySpan<byte> bytes)
     {
-        var pages = (bytes.Length + 4095) / 4096 * 4096 + 4096;
-        _memory = VirtualAlloc(null, (nuint)(pages + 4096), Reserve, ReadWrite);
-        if (_memory == null || VirtualAlloc(_memory, (nuint)pages, Commit, ReadWrite) == null)
+        var page = Environment.SystemPageSize; // 16 KB on Apple's processors
+        var pages = (bytes.Length + page - 1) / page * page + page;
+        _size = pages + page;
+        if (OperatingSystem.IsWindows())
         {
-            throw new OutOfMemoryException();
+            _memory = VirtualAlloc(null, (nuint)_size, Reserve, ReadWrite);
+            if (_memory == null || VirtualAlloc(_memory, (nuint)pages, Commit, ReadWrite) == null)
+            {
+                throw new OutOfMemoryException();
+            }
+        }
+        else
+        {
+            _memory = Map(null, (nuint)_size, ReadAndWrite, Private | NoFile, -1, 0);
+            if ((nint)_memory == -1 || Protect(_memory + pages, (nuint)page, 0) != 0)
+            {
+                throw new OutOfMemoryException();
+            }
         }
 
         Start = _memory + pages - bytes.Length;
@@ -37,7 +54,43 @@ internal sealed unsafe class GuardedText : IDisposable
     public byte* Start { get; }
 
     /// <summary>Gives the pages back.</summary>
-    public void Dispose() => VirtualFree(_memory, 0, Release);
+    public void Dispose()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            VirtualFree(_memory, 0, Release);
+        }
+        else
+        {
+            Unmap(_memory, (nuint)_size);
+        }
+    }
+
+    /// <summary>The C library's mmap.</summary>
+    /// <param name="address">Null for anywhere.</param>
+    /// <param name="size">Bytes.</param>
+    /// <param name="protection">PROT_*.</param>
+    /// <param name="flags">MAP_*.</param>
+    /// <param name="file">-1 for none.</param>
+    /// <param name="offset">0.</param>
+    /// <returns>The address, or -1.</returns>
+    [DllImport("libc", EntryPoint = "mmap")]
+    private static extern byte* Map(byte* address, nuint size, int protection, int flags, int file, nint offset);
+
+    /// <summary>The C library's mprotect.</summary>
+    /// <param name="address">The first page.</param>
+    /// <param name="size">Bytes.</param>
+    /// <param name="protection">0: nobody may touch them.</param>
+    /// <returns>0 on success.</returns>
+    [DllImport("libc", EntryPoint = "mprotect")]
+    private static extern int Protect(byte* address, nuint size, int protection);
+
+    /// <summary>The C library's munmap.</summary>
+    /// <param name="address">What mmap returned.</param>
+    /// <param name="size">The bytes it was asked for.</param>
+    /// <returns>0 on success.</returns>
+    [DllImport("libc", EntryPoint = "munmap")]
+    private static extern int Unmap(byte* address, nuint size);
 
     /// <summary>Win32 VirtualAlloc.</summary>
     /// <param name="address">Where, or null.</param>
@@ -64,18 +117,60 @@ internal sealed unsafe class GuardedText : IDisposable
 internal sealed unsafe class NativeOptions : IDisposable
 {
     private static readonly Lock Turn = new();
-    private readonly nint _text;
+    private readonly List<nint> _texts = [];
     private readonly long* _options;
 
     /// <summary>
-    /// Parses a command line with the assembly.
+    /// Parses arguments with the assembly, which gets them as the system would give them: on Windows quoted in one text,
+    /// elsewhere as they are, with an environment that names no folder but the user's.
     /// </summary>
-    /// <param name="commandLine">The whole line, the program's name included.</param>
-    public NativeOptions(string commandLine)
+    /// <param name="arguments">The arguments behind the program's name.</param>
+    public NativeOptions(params string[] arguments)
     {
         Turn.Enter();
-        _text = Marshal.StringToHGlobalUni(commandLine);
-        Exports.NativeCommandLine((ushort*)_text);
+        if (OperatingSystem.IsWindows())
+        {
+            _texts.Add(Marshal.StringToHGlobalUni("lazymcp.exe " + string.Join(' ', arguments.Select(CRuntime.Quote))));
+            Exports.NativeCommandLine((ushort*)_texts[0]);
+        }
+        else
+        {
+            var table = (nint*)NativeMemory.AllocZeroed((nuint)(arguments.Length + 4), (nuint)sizeof(nint));
+            string[] all = ["lazymcp", .. arguments];
+            for (var i = 0; i < all.Length; i++)
+            {
+                _texts.Add(Marshal.StringToCoTaskMemUTF8(all[i]));
+                table[i] = _texts[i];
+            }
+
+            var environment = table + all.Length + 1; // behind the 0 that ends the arguments
+            _texts.Add(Marshal.StringToCoTaskMemUTF8("HOME=" + Environment.GetEnvironmentVariable("HOME")));
+            environment[0] = _texts[^1];
+            _texts.Add((nint)table);
+            Exports.NativeArguments(all.Length, table, environment);
+        }
+
+        _options = Exports.NativeOptions();
+    }
+
+    /// <summary>
+    /// Parses a whole command line with the assembly, on Windows, where one text is what a program gets.
+    /// </summary>
+    /// <param name="commandLine">The line, the program's name included.</param>
+    /// <returns>The options.</returns>
+    public static NativeOptions OfLine(string commandLine) => new(commandLine, whole: true);
+
+    /// <summary>
+    /// Parses a whole command line.
+    /// </summary>
+    /// <param name="commandLine">The line, the program's name included.</param>
+    /// <param name="whole">Always true: it tells this constructor from the other one.</param>
+    private NativeOptions(string commandLine, bool whole)
+    {
+        Assert.True(whole && OperatingSystem.IsWindows());
+        Turn.Enter();
+        _texts.Add(Marshal.StringToHGlobalUni(commandLine));
+        Exports.NativeCommandLine((ushort*)_texts[0]);
         _options = Exports.NativeOptions();
     }
 
@@ -83,28 +178,28 @@ internal sealed unsafe class NativeOptions : IDisposable
     public string? Error => _options[0] == 0 ? null : Marshal.PtrToStringUTF8((nint)_options[0]);
 
     /// <summary>--name.</summary>
-    public string? Name => Wide(2);
+    public string? Name => Field(2);
 
     /// <summary>The idle timeout in milliseconds.</summary>
     public long Idle => _options[3];
 
     /// <summary>The cache folder.</summary>
-    public string? Cache => Wide(4);
+    public string? Cache => Field(4);
 
     /// <summary>The log folder.</summary>
-    public string? Logs => Wide(5);
+    public string? Logs => Field(5);
 
     /// <summary>The companion.</summary>
-    public string? Hook => Wide(6);
+    public string? Hook => Field(6);
 
     /// <summary>The companion's argument template.</summary>
-    public string? HookArguments => Wide(7);
+    public string? HookArguments => Field(7);
 
     /// <summary>Index of the server's program in <see cref="Arguments"/>.</summary>
     public int First => (int)_options[8];
 
     /// <summary>All arguments, this program's name left out.</summary>
-    public string[] Arguments => Enumerable.Range(0, (int)_options[9]).Select(i => Marshal.PtrToStringUni((nint)((long*)_options[10])[i])!).ToArray();
+    public string[] Arguments => Enumerable.Range(0, (int)_options[9]).Select(i => Text(((long*)_options[10])[i])).ToArray();
 
     /// <summary>
     /// Computes the fingerprint of this command line.
@@ -154,7 +249,18 @@ internal sealed unsafe class NativeOptions : IDisposable
     public void Dispose()
     {
         Exports.NativeFree(_options);
-        Marshal.FreeHGlobal(_text);
+        foreach (var text in _texts)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Marshal.FreeHGlobal(text);
+            }
+            else
+            {
+                NativeMemory.Free((void*)text); // the C library's memory, which .NET takes its own from there, too
+            }
+        }
+
         Turn.Exit();
     }
 
@@ -163,13 +269,20 @@ internal sealed unsafe class NativeOptions : IDisposable
     /// </summary>
     /// <param name="index">Its place in OPTIONS.</param>
     /// <returns>The text, or null.</returns>
-    private string? Wide(int index) => _options[index] == 0 ? null : Marshal.PtrToStringUni((nint)_options[index]);
+    private string? Field(int index) => _options[index] == 0 ? null : Text(_options[index]);
+
+    /// <summary>
+    /// Reads text of the system: UTF-16 on Windows, UTF-8 elsewhere.
+    /// </summary>
+    /// <param name="address">Its address.</param>
+    /// <returns>The text.</returns>
+    private static string Text(long address) => (OperatingSystem.IsWindows() ? Marshal.PtrToStringUni((nint)address) : Marshal.PtrToStringUTF8((nint)address))!;
 }
 
 /// <summary>The assembly's hash, numbers, command line, fingerprint, cache and containers against .NET and the reference.</summary>
-public sealed unsafe class NativeTests : IDisposable
+public sealed unsafe partial class NativeTests : IDisposable
 {
-    private readonly string _directory = Directory.CreateTempSubdirectory("lazymcp-native-").FullName;
+    private readonly string _directory = Platform.NewFolder("lazymcp-native-");
 
     /// <summary>Every length up to four blocks, in pieces of every size: padding is where such code goes wrong.</summary>
     [Fact]
@@ -220,9 +333,9 @@ public sealed unsafe class NativeTests : IDisposable
     public void IdleMinutes_AreReadLikeDotNet(string text)
     {
         var valid = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var minutes) && minutes >= 0;
-        fixed (char* wide = text)
+        fixed (byte* bytes = (OperatingSystem.IsWindows() ? Encoding.Unicode : Encoding.UTF8).GetBytes(text + "\0"))
         {
-            var milliseconds = Exports.NativeMinutes((ushort*)wide);
+            var milliseconds = Exports.NativeMinutes(bytes);
             // One millisecond of room: the assembly computes in decimal, a double cannot hold 0.02 exactly.
             Assert.True(valid ? Math.Abs(milliseconds - minutes * 60000) <= 1 : milliseconds == -1, $"'{text}' gave {milliseconds}");
         }
@@ -232,12 +345,13 @@ public sealed unsafe class NativeTests : IDisposable
     [Fact]
     public void Arguments_AreSplitLikeTheCRuntime()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the other systems hand a program its arguments one by one");
         string[] pieces = ["a", "b c", " ", "  ", "\t", "\"", "\"\"", "\\", "\\\\", "\\\"", "\\\\\"", "é", "--name", "C:\\x y\\", "x"];
         var random = new Random(5);
         for (var i = 0; i < 20_000; i++)
         {
             var line = "\"C:\\Program Files\\lazymcp.exe\" " + string.Concat(Enumerable.Range(0, random.Next(0, 9)).Select(_ => pieces[random.Next(pieces.Length)]));
-            using var native = new NativeOptions(line);
+            using var native = NativeOptions.OfLine(line);
             Assert.True(CRuntime.Split(line).Skip(1).SequenceEqual(native.Arguments), $"line: {line}\nassembly: {string.Join(" | ", native.Arguments)}");
         }
     }
@@ -266,11 +380,12 @@ public sealed unsafe class NativeTests : IDisposable
     [InlineData("")]
     public void Options_MatchTheReference(string line)
     {
-        line = "lazymcp.exe " + line;
-        var arguments = CRuntime.Split(line).Skip(1).ToArray();
+        // The rows are written as Windows' command lines, in which only quotes matter here.
+        var arguments = OperatingSystem.IsWindows() ? CRuntime.Split("lazymcp.exe " + line).Skip(1).ToArray()
+            : Quoted().Matches(line).Select(part => part.Value.Trim('"')).ToArray();
         var valid = ProxyOptions.TryParse(arguments, out var expected, out var error);
 
-        using var native = new NativeOptions(line);
+        using var native = new NativeOptions(arguments);
 
         Assert.True(valid == (native.Error is null), $"assembly: {native.Error}, reference: {error}");
         if (!valid)
@@ -282,8 +397,12 @@ public sealed unsafe class NativeTests : IDisposable
 
         Assert.Equal(expected!.Name, native.Name);
         Assert.Equal(expected.IdleTimeout.TotalMilliseconds, native.Idle);
-        Assert.Equal(expected.CacheDirectory, native.Cache);
-        Assert.Equal(expected.LogDirectory, native.Logs);
+        if (OperatingSystem.IsWindows() || line.Contains("-dir")) // the reference knows no other system's folders
+        {
+            Assert.Equal(expected.CacheDirectory, native.Cache);
+            Assert.Equal(expected.LogDirectory, native.Logs);
+        }
+
         Assert.Equal(expected.OnBackendStart?.Command, native.Hook);
         Assert.Equal(expected.OnBackendStart?.ArgumentsTemplate ?? "", native.HookArguments ?? "");
         Assert.Equal([expected.BackendCommand, .. expected.BackendArguments], native.Arguments.Skip(native.First));
@@ -296,6 +415,7 @@ public sealed unsafe class NativeTests : IDisposable
     [Fact]
     public void Fingerprint_MatchesTheReference()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "its paths are Windows'; the next test has the others'");
         var deep = Directory.CreateDirectory(Path.Combine(_directory, "Pakét", "a", "b", "c", "d", "e", "f", "g", "h", "i")).FullName;
         var shallow = Path.Combine(_directory, "Pakét", "a", "server.js");
         var file = Path.Combine(deep, "index file.js");
@@ -331,12 +451,57 @@ public sealed unsafe class NativeTests : IDisposable
         ];
         foreach (var line in lines)
         {
-            using var native = new NativeOptions("lazymcp.exe --name s -- " + string.Join(' ', line.Select(CRuntime.Quote)));
+            using var native = new NativeOptions(["--name", "s", "--", .. line]);
             Assert.Equal(line, native.Arguments.Skip(native.First));
             Assert.True(Fingerprint.Compute(line[0], line[1..]) == native.Fingerprint(), $"differs for {string.Join(" | ", line)}");
         }
 
         Directory.Delete(junction); // the link alone: removing the test's folder would stumble over it
+    }
+
+    /// <summary>
+    /// The same on Linux and macOS, for every kind of command line without a link in it: the reference does not know that
+    /// npm's commands are links there, and that the package they belong to is where such a link leads. Nor does it tell a
+    /// device from a file, which is why /dev/null is not among them: its time changes whenever something uses it.
+    /// </summary>
+    [Fact]
+    public void Fingerprint_MatchesTheReference_ForThePathsOfLinuxAndMacOS()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the test before this one has Windows' paths");
+        var root = Platform.NewFolder("lazymcp-native-");
+        var deep = Directory.CreateDirectory(Path.Combine(root, "Pakét", "a", "b", "c", "d", "e", "f", "g", "h", "i")).FullName;
+        var (shallow, file) = (Path.Combine(root, "Pakét", "a", "server.js"), Path.Combine(deep, "index file.js"));
+        var node = SessionFolder.Server; // any program that is no link: those in /bin are, on Alpine
+        File.WriteAllText(file, "// entry");
+        File.WriteAllText(shallow, "// shim");
+        File.WriteAllText(Path.Combine(root, "Pakét", "package.json"), "{}");
+        Directory.CreateDirectory(Path.Combine(root, "Pakét", "a", "b", "package.json")); // a folder of that name does not count
+
+        string[][] lines =
+        [
+            ["node"], ["node", "--flag", "plain", "a|b", ""], [node, "/c"], [node, shallow, "--x=" + shallow], [node, file],
+            [Path.Combine(deep, "..", "i", ".", "index file.js")], [Path.Combine(deep, "..", "..", "..", "..", "..", "..", "..", "..", "server.js")], [deep + "//index file.js"],
+            [root], [root + "/"], [file + "/"], [Path.Combine(root, "missing.js")], [new string('x', 300)], ["http://localhost:1/x"],
+            ["package.json"], ["back\\slash"], ["/"], ["é日本😀"],
+        ];
+        foreach (var line in lines)
+        {
+            using var native = new NativeOptions(["--name", "s", "--", .. line]);
+            Assert.Equal(line, native.Arguments.Skip(native.First));
+            Assert.True(Fingerprint.Compute(line[0], line[1..]) == native.Fingerprint(), $"differs for {string.Join(" | ", line)}");
+        }
+
+        // A link: the fingerprint follows the package behind it, as npm leaves it at an upgrade.
+        var link = Path.Combine(root, "my-server");
+        File.CreateSymbolicLink(link, shallow);
+        using (var native = new NativeOptions("--name", "s", "--", link))
+        {
+            var before = native.Fingerprint();
+            File.WriteAllText(Path.Combine(root, "Pakét", "package.json"), "{\"changed\":true}");
+            Assert.NotEqual(before, native.Fingerprint());
+        }
+
+        Directory.Delete(root, recursive: true);
     }
 
     /// <summary>A path longer than Windows' old limit is stamped like the reference stamps it.</summary>
@@ -348,7 +513,7 @@ public sealed unsafe class NativeTests : IDisposable
         var file = Path.Combine(folder, "server.js");
         File.WriteAllText(file, "// long");
         File.WriteAllText(Path.Combine(folder, "package.json"), "{}");
-        using var native = new NativeOptions($"lazymcp.exe --name s -- node \"{file}\"");
+        using var native = new NativeOptions("--name", "s", "--", "node", file);
         var before = native.Fingerprint();
         Assert.Equal(Fingerprint.Compute("node", [file]), before);
 
@@ -360,10 +525,9 @@ public sealed unsafe class NativeTests : IDisposable
     [Fact]
     public void Cache_IsSharedWithTheReference()
     {
-        var line = $"lazymcp.exe --name s --cache-dir \"{Path.Combine(_directory, "new", "folders")}\" --log-dir \"{_directory}\" -- node a";
         var path = Path.Combine(_directory, "new", "folders", "s.cache.json");
         var build = Fingerprint.Compute("node", ["a"]);
-        using var native = new NativeOptions(line);
+        using var native = new NativeOptions("--name", "s", "--cache-dir", Path.GetDirectoryName(path)!, "--log-dir", _directory, "--", "node", "a");
         Assert.Null(native.Cached("v1", 2));
 
         native.Record(build, "v1", 1, """{"a":"é"}""");
@@ -398,7 +562,7 @@ public sealed unsafe class NativeTests : IDisposable
     {
         var path = Path.Combine(_directory, "s.cache.json");
         new ServerCache(path, new string('0', 64), FileLog.Disabled).Record("v1", "tools/list", "{}");
-        using var native = new NativeOptions($"lazymcp.exe --name s --cache-dir \"{_directory}\" --log-dir \"{_directory}\" -- node a");
+        using var native = new NativeOptions("--name", "s", "--cache-dir", _directory, "--log-dir", _directory, "--", "node", "a");
         Assert.Null(native.Cached("v1", 2));
 
         native.Record(native.Fingerprint(), "v2", 2, "[1]");
@@ -420,7 +584,7 @@ public sealed unsafe class NativeTests : IDisposable
     [InlineData("\ufeff{\"fingerprint\":\"@F\",\"versions\":{}}")]
     public void Cache_WithAnyContent_IsHarmlessAndRepaired(string content)
     {
-        using var native = new NativeOptions($"lazymcp.exe --name s --cache-dir \"{_directory}\" --log-dir \"{_directory}\" -- node a");
+        using var native = new NativeOptions("--name", "s", "--cache-dir", _directory, "--log-dir", _directory, "--", "node", "a");
         var path = Path.Combine(_directory, "s.cache.json");
         File.WriteAllText(path, content.Replace("@F", native.Fingerprint()));
 
@@ -517,6 +681,11 @@ public sealed unsafe class NativeTests : IDisposable
         Exports.NativeClear(table);
         Assert.Equal(0, table[0]);
     }
+
+    /// <summary>An argument of a command line with nothing but quotes in it.</summary>
+    /// <returns>The pattern.</returns>
+    [GeneratedRegex("\"[^\"]*\"|[^ ]+")]
+    private static partial Regex Quoted();
 
     /// <summary>Deletes the test's folder.</summary>
     public void Dispose()

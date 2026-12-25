@@ -10,6 +10,9 @@
     <AssemblyName>fake-server</AssemblyName>
     <RootNamespace>LazyMcpAsm.FakeServer</RootNamespace>
     <IsPackable>false</IsPackable>
+    <RuntimeIdentifiers>$(TestRuntimeIdentifiers)</RuntimeIdentifiers>
+    <!-- The C library's close, for the tool that closes stdout. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- Dozens start during a test run, each for a moment: startup time is what counts. -->
     <TieredPGO>false</TieredPGO>

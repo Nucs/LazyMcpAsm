@@ -1,30 +1,26 @@
 ; =============================================================================
 ; log.asm - the event log, the only place this program can report anything:
-; stdout belongs to the protocol, and a windowless process has no console.
+; stdout belongs to the protocol, a windowless process has no console, and
+; whatever reads a proxy's stderr on Linux or macOS is seldom looked at.
 ;
 ; It holds lifecycle events, never message contents (a predecessor wrote
 ; traffic from dozens of sessions into one file and reached 5.9 GB). Many
 ; processes write to the same file, so it is opened for every line, in append
-; mode, which Windows makes atomic; past LOG_CAP it is renamed to .old, one
-; generation kept. Every failure is swallowed: logging must never stop a call.
+; mode, which makes one write atomic; past LOG_CAP it is renamed to .old, one
+; generation kept (log_append in disk.*.asm). Every failure is swallowed:
+; logging must never stop a call.
 ; =============================================================================
 %define IN_LOG
 %include "lazymcp.inc"
 
-%define LOG_CAP     (256 * 1024)
-
 TEXT line_start, " [%u] "
-
-section .rodata
-align 2
-log_extension:  dw __utf16__('.log'), 0
-old_extension:  dw __utf16__('.old'), 0
+CHARS log_extension, '.log'
 
 section .text
 
 ; -----------------------------------------------------------------------------
 ; log_event(template, arguments) - writes one line to this server's log,
-; <log folder>\<name>.log. Safe on any thread; the lines of two threads never
+; <log folder>/<name>.log. Safe on any thread; the lines of two threads never
 ; mix. Costs a command-line parse and a file open, so it is for events, not
 ; for messages.
 ;   rcx template, rdx its arguments, both as for `format`
@@ -46,7 +42,7 @@ PROC log_event, 0, rbx, rsi, rdi
     call    path_join
     mov     rcx, rax
     lea     rdx, [log_extension]
-    call    wide_copy
+    call    chars_copy
     mov     rcx, [rbx + OPTIONS.scratch]
     lea     rdx, [rcx + PATH_BYTES]
     mov     r8, rsi
@@ -61,10 +57,12 @@ ENDPROC
 
 ; -----------------------------------------------------------------------------
 ; log_to(path, scratch, template, arguments) - writes one line to a given log.
-;   rcx wide path, rdx scratch space (LOG_SCRATCH bytes), r8 template, r9 its
+;   rcx path, rdx scratch space (LOG_SCRATCH bytes), r8 template, r9 its
 ;   arguments, none of which may point into that space
-; The line starts with the local time and this process's id; line breaks in the
-; message become spaces, so one event stays one line.
+; The line starts with the time and this process's id; line breaks in the message
+; become spaces, so one event stays one line. The time is the local one on
+; Windows. A program without a C library cannot know the local time on Linux, so
+; there and on macOS it is UTC, which a Z behind it says.
 ; -----------------------------------------------------------------------------
 PROC log_to, 32, rbx, rsi, rdi, r12, r13, r14
     mov     r12, rdx                    ; scratch: the path to open, the .old path, the text
@@ -77,8 +75,8 @@ PROC log_to, 32, rbx, rsi, rdi, r12, r13, r14
     jz      .out
     mov     rbx, rax                    ; rbx: the path to open
 
-    lea     rcx, [LOCAL(0)]             ; SYSTEMTIME: year, month, weekday, day, hour, ...
-    call    GetLocalTime
+    lea     rcx, [LOCAL(0)]             ; 16 bits each: year, month, weekday, day, hour, minute, second, ms
+    call    calendar_time
     lea     rsi, [r12 + 2 * PATH_BYTES] ; rsi: the text
     mov     rcx, rsi
     movzx   edx, word [LOCAL(0)]
@@ -114,8 +112,12 @@ PROC log_to, 32, rbx, rsi, rdi, r12, r13, r14
     movzx   edx, word [LOCAL(14)]
     mov     r8d, 3
     call    put_padded
+%ifndef WINDOWS
+    mov     byte [rax], 'Z'
+    inc     rax
+%endif
     mov     rdi, rax
-    call    GetCurrentProcessId
+    call    process_id
     mov     eax, eax
     mov     [LOCAL(16)], rax
     mov     rcx, rdi
@@ -143,60 +145,11 @@ PROC log_to, 32, rbx, rsi, rdi, r12, r13, r14
     inc     rdi
     sub     rdi, rsi                    ; rdi: the line's length
 
-    call    .open
-    cmp     rax, -1
-    jne     .opened
-    mov     rcx, rbx                    ; the first line ever: its folder may be missing
-    call    ensure_parent
-    call    .open
-    cmp     rax, -1
-    je      .out
-.opened:
-    mov     r13, rax
-    mov     qword [LOCAL(16)], 0
-    mov     rcx, r13
-    lea     rdx, [LOCAL(16)]
-    call    GetFileSizeEx
-    cmp     qword [LOCAL(16)], LOG_CAP
-    jbe     .write
-    mov     rcx, r13
-    call    CloseHandle
-    lea     rcx, [r12 + PATH_BYTES]
-    mov     rdx, rbx
-    call    wide_copy
-    mov     rcx, rax
-    lea     rdx, [old_extension]
-    call    wide_copy
-    mov     rcx, rbx                    ; another process may do the same right now: losing that
-    lea     rdx, [r12 + PATH_BYTES]     ; race is harmless, one of the two renames wins
-    mov     r8d, MOVEFILE_REPLACE_EXISTING
-    call    MoveFileExW
-    call    .open
-    cmp     rax, -1
-    je      .out
-    mov     r13, rax
-.write:
-    mov     rcx, r13
-    mov     rdx, rsi
-    mov     r8d, edi
-    lea     r9, [LOCAL(16)]
-    mov     qword [ARG(5)], 0
-    call    WriteFile
-    mov     rcx, r13
-    call    CloseHandle
+    mov     rcx, rbx
+    lea     rdx, [r12 + PATH_BYTES]
+    mov     r8, rsi
+    mov     r9, rdi
+    call    log_append
 .out:
     LEAVE_PROC
-
-.open:                                  ; rax = the log at rbx, opened to append, or -1
-    sub     rsp, 8 + 64                 ; the call pushed 8: this aligns the stack again
-    mov     rcx, rbx
-    mov     edx, FILE_APPEND_DATA
-    mov     r8d, FILE_SHARE_ALL
-    xor     r9d, r9d
-    mov     qword [ARG(5)], OPEN_ALWAYS
-    mov     qword [ARG(6)], FILE_ATTRIBUTE_NORMAL
-    mov     qword [ARG(7)], 0
-    call    CreateFileW
-    add     rsp, 8 + 64
-    ret
 ENDPROC

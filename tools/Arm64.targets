@@ -1,0 +1,36 @@
+<Project>
+  <!--
+    Gives an .asmproj its ARM64 programs from the same x86-64 source: Arm64.cs translates every .asm file that belongs to
+    the platform being built, and the SDK assembles the result as if it were a source of the project. Only files that
+    are written for one processor, such as kernel.linux-arm64.s, are beside it. Import it from a project; it does nothing
+    for x64.
+    What was made is in obj/, in a folder named arm64 for each platform: the .s files to read, and NASM's own output
+    (.i) they were made from.
+    Footgun: _AsmResolveToolchain and _AsmNasm are the SDK's private names. An error here after an update of the SDK
+    means that they were renamed.
+  -->
+  <UsingTask TaskName="TranslateToArm64" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)Arm64.cs" />
+    </Task>
+  </UsingTask>
+
+  <!-- Before the SDK looks at the list of sources (AsmPrepare), which it does once. -->
+  <Target Name="TranslateSourcesToArm64"
+          BeforeTargets="AsmPrepare"
+          DependsOnTargets="_AsmResolveToolchain"
+          Condition="$(RuntimeIdentifier.EndsWith('-arm64'))">
+    <TranslateToArm64 Nasm="$(_AsmNasm)"
+                      Sources="@(Compile)"
+                      RuntimeIdentifier="$(RuntimeIdentifier)"
+                      Prelude="$(MSBuildThisFileDirectory)arm64.inc"
+                      Defines="$(SourceDefines)"
+                      IncludeDirectories="@(AsmIncludeDirectory->'%(FullPath)')"
+                      OutputDirectory="$(MSBuildProjectDirectory)/$(IntermediateOutputPath)arm64/">
+      <Output TaskParameter="Translated" ItemName="_Arm64Translated" />
+    </TranslateToArm64>
+    <ItemGroup>
+      <Compile Include="@(_Arm64Translated)" />
+    </ItemGroup>
+  </Target>
+</Project>

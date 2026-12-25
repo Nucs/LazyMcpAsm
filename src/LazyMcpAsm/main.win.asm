@@ -1,5 +1,5 @@
 ; =============================================================================
-; main.asm - lazymcp.exe: a stdio MCP proxy that stands in for a heavy server
+; main.win.asm - lazymcp.exe: a stdio MCP proxy that stands in for a heavy server
 ; until one of its tools is called. See README.md for what it does and why.
 ;
 ; This file is the client's side: one thread that sleeps until the client says
@@ -190,7 +190,7 @@ FUNCTION _start
     jz      .bad_exit
     mov     rcx, rax
     lea     rdx, [bad_line_log]
-    call    wide_copy
+    call    chars_copy
     ; "bad command line (<all of it>): <what is wrong>"
     call    GetCommandLineW
     mov     [LOCAL(0)], rax

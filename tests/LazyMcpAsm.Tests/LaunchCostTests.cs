@@ -17,6 +17,9 @@ namespace LazyMcpAsm.Tests;
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class LaunchCostTests : ProxyTest
 {
+    /// <summary>Skips the tests elsewhere: they count in Windows' terms, beside a program for Windows.</summary>
+    public LaunchCostTests() => Assert.SkipUnless(OperatingSystem.IsWindows(), "about what a launch costs on Windows");
+
     /// <summary>Path of the program that does nothing (tests/LazyMcpAsm.Floor).</summary>
     internal static string Floor { get; } = Path.Combine(Path.GetDirectoryName(ProxySession.PathOf(Proxy.Assembly))!, "lazymcp-floor.exe");
 

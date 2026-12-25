@@ -11,6 +11,9 @@ namespace LazyMcpAsm.Tests;
 /// </summary>
 public sealed partial class TwinTests
 {
+    /// <summary>Skips the tests where there is no second program to compare with.</summary>
+    public TwinTests() => Assert.SkipUnless(OperatingSystem.IsWindows(), Platform.ReferenceIsForWindows);
+
     /// <summary>
     /// Plays random sessions against both programs and compares everything they leave behind.
     /// </summary>

@@ -51,13 +51,17 @@ public sealed unsafe class CacheFileTests : ProxyTest
         Assert.Equal(["initialize", "tools/list"], Methods(SessionFolder.Version));
     }
 
-    /// <summary>A file another program holds open is reported with Windows' reason, and the session goes on.</summary>
+    /// <summary>
+    /// A file another program holds open is reported with Windows' reason, and the session goes on. No other system lets
+    /// a program keep others from a file.
+    /// </summary>
     /// <param name="proxy">The program under test.</param>
     [Theory]
     [InlineData(Proxy.Assembly)]
     [InlineData(Proxy.Reference)]
     public void FileInTheWay_IsReported(Proxy proxy)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows keeps programs from a file that another one holds");
         var command = Folder.Command();
         Folder.Warm(command);
         using var inTheWay = new FileStream(CacheFile, FileMode.Open, FileAccess.Read, FileShare.None);
@@ -334,7 +338,7 @@ public sealed unsafe class CacheFileTests : ProxyTest
     /// The assembly on a command line whose cache is the test's, for a server without files of its own.
     /// </summary>
     /// <returns>The options; one test at a time has them.</returns>
-    private NativeOptions Options() => new($"lazymcp.exe --name fake --cache-dir \"{Folder.Cache}\" --log-dir \"{Folder.Logs}\" -- node a");
+    private NativeOptions Options() => new("--name", "fake", "--cache-dir", Folder.Cache, "--log-dir", Folder.Logs, "--", "node", "a");
 
     /// <summary>
     /// Writes a cache file for this build of the server.
