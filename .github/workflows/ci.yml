@@ -1,7 +1,7 @@
 # CI - builds lazymcp for its six platforms and holds it against everything that can prove it wrong:
-#   build    all six programs on Linux and on Windows; both must produce the same files, byte for byte, which are also the
-#            files that a clone builds and that a release carries. The Linux machine also packs the test suite for each
-#            platform, with the program in it
+#   build    the solution, and with it all six programs, on Linux and on Windows; both must produce the same programs, byte
+#            for byte, which are also those that a clone builds and that a release carries. The Linux machine also packs the
+#            test suite for each platform, with the program in it
 #   test     that suite on every platform, on machines of that kind: Windows, Linux (Alpine as well, which has another C
 #            library) and macOS, on x64 and ARM64. Its log says what a waiting copy holds there ("KB in RAM")
 #   parity   random sessions, storms, damaged cache files and command lines, played to this program and to the C# proxy
@@ -47,8 +47,9 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
-      - name: Build the six programs
-        run: dotnet build src/LazyMcpAsm/LazyMcpAsm.asmproj -c Release
+      # Everything, although only the six programs are needed here: that is what a person's first build of a clone does.
+      - name: Build the solution
+        run: dotnet build -c Release
       # lazymcp-<platform>, as a release names them.
       - name: Put them side by side
         run: |
@@ -79,7 +80,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         run: |
           mkdir tests-packed
-          for rid in win-x64 win-arm64 linux-x64 linux-musl-x64 linux-arm64 osx-x64 osx-arm64; do
+          for rid in win-x64 win-arm64 linux-x64 linux-musl-x64 linux-arm64 linux-musl-arm64 osx-x64 osx-arm64; do
             dotnet build tests/LazyMcpAsm.Tests/LazyMcpAsm.Tests.csproj -c Release -r $rid -v q
             out=tests/LazyMcpAsm.Tests/bin/Release/net10.0/$rid
             suffix=""; case $rid in win-*) suffix=.exe;; esac
@@ -122,6 +123,7 @@ jobs:
           - { rid: linux-x64, os: ubuntu-24.04 }
           - { rid: linux-musl-x64, os: ubuntu-24.04, on: Alpine }
           - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm, on: Alpine }
           - { rid: osx-x64, os: macos-15-intel }
           - { rid: osx-arm64, os: macos-15 }
     runs-on: ${{ matrix.os }}

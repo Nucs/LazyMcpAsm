@@ -4,8 +4,10 @@
     the platform being built, and the SDK assembles the result as if it were a source of the project. Only files that
     are written for one processor, such as kernel.linux-arm64.s, are beside it. Import it from a project; it does nothing
     for x64.
-    What was made is in obj/, in a folder named arm64 for each platform: the .s files to read, and NASM's own output
-    (.i) they were made from.
+    What was made is in the repository's artifacts/arm64/<project>/<configuration>/<platform>: the .s files to read, and
+    NASM's own output (.i) they were made from. Not in obj/, because the SDK names what a source declares after the
+    file's place in its project, and wants every platform to declare the same (ASM0133). A file outside the project
+    counts by its name alone, which is that of the x86-64 source.
     Footgun: _AsmResolveToolchain and _AsmNasm are the SDK's private names. An error here after an update of the SDK
     means that they were renamed.
   -->
@@ -26,7 +28,7 @@
                       Prelude="$(MSBuildThisFileDirectory)arm64.inc"
                       Defines="$(SourceDefines)"
                       IncludeDirectories="@(AsmIncludeDirectory->'%(FullPath)')"
-                      OutputDirectory="$(MSBuildProjectDirectory)/$(IntermediateOutputPath)arm64/">
+                      OutputDirectory="$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'artifacts', 'arm64', '$(MSBuildProjectName)', '$(Configuration)', '$(RuntimeIdentifier)'))">
       <Output TaskParameter="Translated" ItemName="_Arm64Translated" />
     </TranslateToArm64>
     <ItemGroup>

@@ -49,7 +49,7 @@ There may be a hundred copies of this program on one computer, and nearly all of
 
 A file name says whom it is for. `router.asm` is for everyone. `output.win.asm` and `output.unix.asm` are two answers to one question, the second one for Linux and macOS. Only the four `kernel.*` files are about one system and one processor, and they hold nothing but the ways into it. Everything follows Microsoft's x64 calling convention, on every system, so that the shared files need to know only one.
 
-The ARM64 programs have no source of their own. [`tools/Arm64.cs`](tools/Arm64.cs) translates the x86-64 code during the build. You find the result, with the original beside each line, in `src/LazyMcpAsm/obj/Release/<freestanding or libc>/<platform>/arm64`. What that means for the code:
+The ARM64 programs have no source of their own. [`tools/Arm64.cs`](tools/Arm64.cs) translates the x86-64 code during the build. You find the result, with the original beside each line, in `artifacts/arm64/LazyMcpAsm/Release/<platform>`. What that means for the code:
 
 - **An instruction it does not know stops the build** and names the line. Write it with others, or teach the translator the new one. Its head says what it can never translate: `rcx` is gone after a call, for example, because the answer takes its place.
 - **A new function without arguments** belongs in its list `WithoutArguments`, and one that does not return in `Final`. A new function of Windows is declared with the number of its arguments (`IMPORTS` in `windows.inc`).

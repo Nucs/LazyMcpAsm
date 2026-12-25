@@ -274,7 +274,7 @@ The first command builds all six programs, whatever machine you are on, into `sr
 
 There are three kinds of tests. The assembly's functions run against .NET's own, for example a million damaged JSON lines against `System.Text.Json`. The program runs as a process in front of a server that crashes, hangs, floods or goes deaf on request. And on Windows, where the C# proxy runs, random cases go to both; `$env:LAZYMCP_TWIN_SESSIONS = 100` plays more of them.
 
-Every push runs all of it on Windows Server 2022 and 2025, Windows 11 on ARM64, Ubuntu 24.04 on x64 and ARM64, Alpine Linux, and macOS 15 on Intel and Apple silicon.
+Every push runs all of it on Windows Server 2022 and 2025, Windows 11 on ARM64, Ubuntu 24.04 and Alpine Linux on x64 and ARM64, and macOS 15 on Intel and Apple silicon.
 
 ## Limits
 

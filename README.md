@@ -61,7 +61,7 @@ All six come from one source. The ARM64 programs are the x86-64 code, translated
 
 ## Development
 
-The .NET 10 SDK is all you need. The assembler and the linker come as a NuGet package with [AsmFoundation.Sdk](https://github.com/AsmFoundation/AsmSdk), and any machine builds all six programs.
+The .NET 10 SDK is all you need. The assembler and the linker come as a NuGet package with [AsmFoundation.Sdk](https://github.com/AsmFoundation/AsmSdk), and any machine builds all six programs. Only for Macs with an Intel processor there is no such package.
 
 ```sh
 dotnet build src/LazyMcpAsm/LazyMcpAsm.asmproj -c Release     # src/LazyMcpAsm/bin/Release/<freestanding|libc>/<platform>/

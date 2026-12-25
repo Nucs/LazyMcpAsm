@@ -34,9 +34,7 @@
     <ProjectReference Include="..\..\reference\LazyMcp\LazyMcp.csproj" />
     <!-- The assembly as a library (with generated bindings), and the program itself. -->
     <ProjectReference Include="..\LazyMcpAsm.Native\LazyMcpAsm.Native.asmproj" BinariesCopyPath="AppFolder" SetTargetFramework="TargetFramework=$(AsmFramework)" />
-    <!-- One class for all of it: by default its name would come from the source's folder, and the translated sources of
-         ARM64 lie elsewhere than exports.asm. -->
-    <AsmBindings Include="lazymcp-native" Namespace="LazyMcpAsm.Native" Nesting="Flat" />
+    <AsmBindings Include="lazymcp-native" Namespace="LazyMcpAsm.Native" />
     <ProjectReference Include="..\..\src\LazyMcpAsm\LazyMcpAsm.asmproj" BinariesCopyPath="asm" SetTargetFramework="TargetFramework=$(AsmFramework)" />
     <!-- A program that does nothing, beside it: what a launch on Windows costs at least. -->
     <ProjectReference Include="..\LazyMcpAsm.Floor\LazyMcpAsm.Floor.asmproj" BinariesCopyPath="asm" Condition="$(RuntimeIdentifier.StartsWith('win-'))" />
@@ -46,7 +44,6 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
-    <Using Include="LazyMcpAsm.Native.Api" Alias="Exports" />
     <!-- The C# proxy's namespace: it is the reference most tests also run against. -->
     <Using Include="LazyMcp" />
     <!-- Every test in parallel, eight at a time: most of them wait for processes. Those in the collection
