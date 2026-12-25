@@ -189,8 +189,8 @@ Now and then Windows 11 also wakes every process on the computer, the empty prog
 
 | | x64 | ARM64 |
 |---|---|---|
-| in RAM | 60 KB | 68 KB |
-| of it its own, not the program's file | 24 KB | 20 KB |
+| in RAM | 60 to 64 KB | 68 KB |
+| of it its own, not the program's file | 24 to 28 KB | 20 KB |
 | address space | 212 KB | 216 KB |
 | threads | 1 | 1 |
 

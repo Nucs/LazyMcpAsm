@@ -8,7 +8,7 @@ Linux, macOS and ARM64.
 
 - Six programs instead of one: Windows, Linux and macOS, each for x64 and for ARM64. All have the same command line, cache file, answers and log events. [The documentation](https://nucs.github.io/LazyMcpAsm/#install) says which file is for what, and `install.sh` installs the right one on Linux and macOS.
 - One source for all of them. The ARM64 programs are the x86-64 code, translated instruction by instruction when the project is built. Every program is tested on real machines of its kind before a release.
-- On Linux the program is static and calls the kernel itself, so one file runs on every distribution, Alpine included. A waiting copy holds 60 KB in RAM there, 24 KB of them its own. It has one thread, also while a server runs.
+- On Linux the program is static and calls the kernel itself, so one file runs on every distribution, Alpine included. A waiting copy holds 60 to 68 KB in RAM there, 16 to 28 KB of them its own. It has one thread, also while a server runs.
 - On Linux and macOS the cache and the log lie where users of each system look for such files, and only their owner can read them. Scripts work as servers. A signal that ends lazymcp stops its server first; [Start and stop](https://nucs.github.io/LazyMcpAsm/#start-and-stop) has the details.
 - The files of a release have new names. `lazymcp.exe` is now `lazymcp-win-x64.exe`; `install.ps1` picks it, and still installs it as `lazymcp.exe`.
 
