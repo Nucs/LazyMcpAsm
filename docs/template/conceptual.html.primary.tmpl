@@ -14,7 +14,7 @@
 <meta name="theme-color" content="#c62828">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e6f1e4'/%3E%3Cpath d='M3 18h9l3-11 4 17 3-6h7' fill='none' stroke='%23c62828' stroke-width='2.6' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
-/* One file: no request leaves this page. The two typefaces are part of Windows, where lazymcp.exe runs: Bahnschrift, the
+/* One file: no request leaves this page. The two typefaces are part of Windows, where most readers come from: Bahnschrift, the
    lettering of instruments, and Sitka, drawn for reading on screens. Elsewhere their nearest relatives step in. */
 :root {
   color-scheme: light;
@@ -108,17 +108,17 @@ footer { border-top: 1px solid var(--rule); font: 400 .98rem/1.6 var(--plate); c
 <h1>{{headline}}</h1>
 <div class="lead"><p>{{lead}}</p></div>
 
-<canvas class="strip" id="strip" role="img" aria-label="A chart recorder with three pens: the client, lazymcp.exe and the MCP server. The list below the chart says in words what it draws."></canvas>
+<canvas class="strip" id="strip" role="img" aria-label="A chart recorder with three pens: the client, lazymcp and the MCP server. The list below the chart says in words what it draws."></canvas>
 <section class="controls" aria-label="Operate the recorder">
   <div class="keys">
     <button type="button" data-do="open">Open a session</button>
     <button type="button" data-do="list">List the tools</button>
     <button type="button" data-do="call">Call a tool</button>
     <button type="button" data-do="leave">Leave it alone for 15 minutes</button>
-    <button type="button" data-do="kill">Kill lazymcp.exe</button>
+    <button type="button" data-do="kill">Kill lazymcp</button>
   </div>
   <dl class="state">
-    <dt class="p">lazymcp.exe</dt><dd id="proxy-state"></dd>
+    <dt class="p">lazymcp on Windows</dt><dd id="proxy-state"></dd>
     <dt class="s">MCP server</dt><dd id="server-state"></dd>
   </dl>
   <ol class="said" id="said" aria-live="polite"></ol>
@@ -255,7 +255,7 @@ footer { border-top: 1px solid var(--rule); font: 400 .98rem/1.6 var(--plate); c
       put('server', x + 3, null);
       write(x, 'proxy', both ? 'killed, and the server ends with it' : 'killed; there is no server that could stay behind', 1);
       head = x + 210; alive = session = server = false;
-      say(both ? 'the server runs in a job object of lazymcp.exe: when that goes, Windows ends the server' : 'the client sees a closed pipe, and nothing else is left');
+      say(both ? 'the server runs in a job object of lazymcp: when that goes, Windows ends the server' : 'the client sees a closed pipe, and nothing else is left');
     },
   };
 
@@ -298,7 +298,7 @@ footer { border-top: 1px solid var(--rule); font: 400 .98rem/1.6 var(--plate); c
       paint.stroke();
       if (resting) { paint.beginPath(); paint.moveTo(nib, middle); paint.lineTo(nib + 15, middle - 5); paint.lineTo(nib + 15, middle + 5); paint.fill(); }
       paint.font = lettering(600, 15);
-      paint.fillText({ client: 'client', proxy: 'lazymcp.exe', server: 'MCP server' }[name], nib + 24, middle + 5);
+      paint.fillText({ client: 'client', proxy: 'lazymcp', server: 'MCP server' }[name], nib + 24, middle + 5);
     }
 
     paint.font = lettering(400, 14);

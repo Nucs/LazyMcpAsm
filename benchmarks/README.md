@@ -1,6 +1,6 @@
 # Benchmarks
 
-Two programs that measure `lazymcp.exe`. Every figure in the documentation comes from a run whose output is in [results](results).
+Two programs that measure `lazymcp.exe` on Windows. Every Windows figure in the documentation comes from a run whose output is in [results](results). Those for Linux are what the test `WaitingProxy_HoldsAFewPages_AndDoesNothing` says in the log of every CI run.
 
 ## costs.cs: start, wait, wake
 

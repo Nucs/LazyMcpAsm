@@ -1,17 +1,18 @@
 <#
 .SYNOPSIS
-    Installs or updates lazymcp.exe for the current user.
+    Installs or updates lazymcp.exe for the current user, on Windows. install.sh does the same on Linux and macOS.
 
 .DESCRIPTION
-    Downloads lazymcp.exe from a GitHub release, checks it against the release's SHA-256, and puts it into
-    %LOCALAPPDATA%\LazyMcp\bin. Nothing else is touched: no PATH, no registry, no MCP client's settings.
+    Downloads the program for this computer's processor from a GitHub release, checks it against the release's SHA-256,
+    and puts it into %LOCALAPPDATA%\LazyMcp\bin as lazymcp.exe. Nothing else is touched: no PATH, no registry, no MCP
+    client's settings.
 
     A copy that is running cannot be overwritten, but it can be renamed. So the old file is renamed to
     lazymcp.exe.old-<time>, open sessions go on with it, and new ones get the new file. Renamed files that nobody runs
     any more are deleted by the next run of this script.
 
 .PARAMETER Version
-    A release such as 0.3.0, or 'latest'.
+    A release such as 0.4.0, or 'latest'. Older releases named their one file differently: take that one by hand.
 
 .PARAMETER Folder
     Where lazymcp.exe goes. Your MCP clients' settings name this path, so keep it once they do.
@@ -23,7 +24,7 @@
     irm https://raw.githubusercontent.com/Nucs/LazyMcpAsm/main/install.ps1 | iex
 
 .EXAMPLE
-    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Nucs/LazyMcpAsm/main/install.ps1))) -Version 0.3.0
+    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Nucs/LazyMcpAsm/main/install.ps1))) -Version 0.4.0
 
 .EXAMPLE
     .\install.ps1 -File src\LazyMcpAsm\bin\Release\freestanding\win-x64\lazymcp.exe
@@ -73,7 +74,14 @@ param(
     else {
         # Plain links, not GitHub's API: that answers 60 anonymous questions an hour for a whole office behind one address.
         $release = if ($Version -eq 'latest') { 'latest/download' } else { 'download/v' + $Version.TrimStart('v') }
-        $from = "https://github.com/Nucs/LazyMcpAsm/releases/$release/lazymcp.exe"
+        # The computer's own setting: a PowerShell for x64 runs on ARM64, too, and takes the processor for one of its kind.
+        $processor = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
+        $platform = switch ($processor) {
+            'AMD64' { 'win-x64' }
+            'ARM64' { 'win-arm64' }
+            default { throw "there is no lazymcp for a processor of the kind $processor" }
+        }
+        $from = "https://github.com/Nucs/LazyMcpAsm/releases/$release/lazymcp-$platform.exe"
         Invoke-WebRequest $from -OutFile $new -UseBasicParsing
         Invoke-WebRequest "$from.sha256" -OutFile "$new.sha256" -UseBasicParsing
         $sum = ([IO.File]::ReadAllText("$new.sha256").Trim() -split '\s+')[0]
@@ -90,7 +98,7 @@ param(
     }
     else {
         # The name is missing only between these two renames.
-        if (Test-Path $target) { Move-Item $target ('{0}.old-{1:yyyyMMddHHmmss}' -f $target, (Get-Date)) }
+        if (Test-Path $target) { Move-Item $target ('{0}.old-{1:yyyyMMddHHmmssfff}' -f $target, (Get-Date)) }
         Move-Item $new $target
         $what = 'installed'
     }
