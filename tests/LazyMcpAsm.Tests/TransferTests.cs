@@ -211,8 +211,8 @@ public sealed class TransferTests : ProxyTest
         }
 
         session.SendBytes(Encoding.UTF8.GetBytes(requests.ToString()));
+        var watch = Stopwatch.StartNew(); // before the end that starts the five seconds, however slow this machine is
         session.Process.StandardInput.Close();
-        var watch = Stopwatch.StartNew();
         Assert.True(session.Process.WaitForExit(20_000));
         Assert.InRange(watch.Elapsed.TotalSeconds, 4.5, 20); // five seconds without progress
         Assert.Equal(0, session.Process.ExitCode);

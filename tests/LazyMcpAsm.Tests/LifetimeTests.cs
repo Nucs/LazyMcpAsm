@@ -42,10 +42,16 @@ public sealed class LifetimeTests : ProxyTest
         Folder.Warm(command);
         using var session = new ProxySession(proxy, Folder, command, idleMinutes: "0.05");
         session.Initialize();
-        Assert.Equal("echo:a", session.Call("1", "a"));
-        var watch = Stopwatch.StartNew();
+        Assert.Equal("echo:a", session.Call("1", "a")); // starts the server, which takes a while
+
+        // The three seconds begin somewhere between these two: a busy machine lets this test go on long after the answer
+        // was there. So "not too early" counts from the question, and "not too late" from the answer.
+        var asked = Stopwatch.StartNew();
+        Assert.Equal("echo:b", session.Call("2", "b"));
+        var answered = Stopwatch.StartNew();
         Folder.WaitForEvent("idle for");
-        Assert.InRange(watch.Elapsed.TotalSeconds, 2.8, 6); // 3 seconds, and what a busy machine adds
+        Assert.InRange(asked.Elapsed.TotalSeconds, 2.9, double.MaxValue); // less a step of Windows' clock or two
+        Assert.InRange(answered.Elapsed.TotalSeconds, 0, 6);
         Assert.Contains("backend pid N idle for 0.1 min: stopping it (it restarts on the next call)", Folder.Events());
         Assert.Equal(0, session.End());
     }
