@@ -60,11 +60,13 @@ FUNCTION _start
     mov     rcx, rbx
     lea     rdx, [buffer]
     mov     r8d, ROOM
-    lea     r9, [rsp + 40]              ; the number of bytes; nobody asks for it
+    lea     r9, [rsp + 40]              ; the number of bytes
     mov     qword [rsp + 32], 0
     call    ReadFile
     test    eax, eax
-    jz      .end
+    jz      .end                        ; a pipe whose other side has closed it
+    cmp     dword [rsp + 40], 0         ; the null device and a file's end succeed without a byte, each time
+    je      .end                        ;   anew: without this the program would spin on a processor for good
     mov     rcx, rsi
     lea     rdx, [answers]
     mov     r8d, answers_length
