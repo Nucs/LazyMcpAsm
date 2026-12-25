@@ -182,8 +182,9 @@ public sealed class TransferTests : ProxyTest
         Folder.Warm(command);
         using var session = new ProxySession(proxy, Folder, command, readLater: true);
         session.Send(ProxySession.InitializeLine);
-        session.Send("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"big","arguments":{"bytes":3000000}}}""");
-        Folder.WaitForEvent("cache updated");
+        var sent = Path.Combine(Folder.Root, "sent");
+        session.Send($$$$"""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"big","arguments":{"bytes":3000000,"sent":{{{{JsonSerializer.Serialize(sent)}}}}}}}""");
+        Assert.True(SpinWait.SpinUntil(() => File.Exists(sent), 20_000)); // before that the client would have nothing to leave unread
         Thread.Sleep(300);
         session.Process.StandardOutput.Close(); // both its ends, as a killed client's
         session.Process.StandardInput.Close();

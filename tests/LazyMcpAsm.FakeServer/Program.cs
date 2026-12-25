@@ -16,8 +16,8 @@ namespace LazyMcpAsm.FakeServer;
 /// <c>--capabilities A,B</c> declares these instead of <c>tools,logging</c>; <c>--escape-ids</c> writes string ids
 /// back with other JSON escapes. Any other argument is left alone, so tests can check how arguments arrive.</para>
 /// <para>Tools: <c>hang</c>, <c>crash</c> (code 3 after 30 lines on stderr), <c>ask</c> (asks the client for its roots
-/// first), <c>big</c> (a text of <c>bytes</c> characters), <c>burst</c> (<c>count</c> notifications and the answer in
-/// one write), <c>stderr</c> (writes <c>bytes</c> to stderr first),
+/// first), <c>big</c> (a text of <c>bytes</c> characters; then it creates the file <c>sent</c>, if one is named),
+/// <c>burst</c> (<c>count</c> notifications and the answer in one write), <c>stderr</c> (writes <c>bytes</c> to stderr first),
 /// <c>noise</c> (lines that are no JSON-RPC, and one with CRLF), <c>arguments</c> (its own argument list, current
 /// folder and environment variable LAZYMCP_TEST),
 /// <c>child</c> (starts a process that keeps stdout open for a minute, and says its id), <c>mute</c> (closes stdout and stays),
@@ -176,6 +176,11 @@ internal static class Program
                 return null;
             case "big":
                 Reply(idRaw, Text(new string('x', Number("bytes"))));
+                if (parameters.GetProperty("arguments").TryGetProperty("sent", out var sent))
+                {
+                    File.WriteAllText(sent.GetString()!, ""); // so the proxy has it, but for what a pipe holds at most
+                }
+
                 return null;
             case "burst":
                 var lines = Enumerable.Range(0, Number("count")).Select(i => $$$"""{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":{{{i}}}}}""");
