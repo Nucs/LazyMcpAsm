@@ -15,6 +15,7 @@
 @import ReadFile, 5
 @import WriteFile, 5
 @import ExitProcess, 1
+%undef TRACE                            ; the time stamps below are x86-64's
 %else
 extern GetStdHandle, ReadFile, WriteFile, ExitProcess
 %endif

@@ -115,6 +115,16 @@
 ;   counts. It keeps every register, but not the flags. Marks: 0 the entry
 ;   point, 1 the first read; within the first lookup in the cache 3 the command
 ;   line parsed, 4 the fingerprint taken, 5 the file read, 6 looked through.
+;   Windows on x86-64 only, whose starts were measured with it: main.win.asm has
+;   the memory, and rdtsc is x86's. The other platforms' programs of these two
+;   configurations are ordinary ones, so that all of them can be built at once.
+%ifndef WINDOWS
+    %undef TRACE
+    %undef FAULTS
+%elifdef ARM64
+    %undef TRACE
+    %undef FAULTS
+%endif
 %ifdef TRACE
     extern trace_marks
     %macro MARK 1

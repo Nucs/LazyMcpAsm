@@ -70,7 +70,7 @@ Windows takes about 2.8 ms to start a program that does nothing on a Core i9-139
 
 Most of what a start once cost was memory touched for the first time, at half a microsecond to a microsecond a page. So use the stack and memory that is there already. Give Windows no larger buffer than needed, because it touches all of it. Call ntdll where kernel32 only wraps it (`nt.win.asm`: documented functions only; what is newer than Windows 10 1607 is looked up by name, with the documented way beside it). And look things up once for all lines that arrived together (`cache_look` until `cache_close`), not once for each.
 
-`LaunchCostTests` holds a start to at most a quarter more than the empty program (`tests/LazyMcpAsm.Floor`) takes; it is about a tenth. To see a start part by part, build with `-c Trace` for time stamps or `-c Faults` for page faults: both leave their numbers in a section that a client can read out of the living process (`MARK` in `lazymcp.inc`). Compare two builds in turns, in random order, with a copy of one of them under another name beside them. Below one percent of a start, two equal programs differ, too.
+`LaunchCostTests` holds a start to at most a quarter more than the empty program (`tests/LazyMcpAsm.Floor`) takes; it is about a tenth. To see a start on Windows x64 part by part, build with `-c Trace` for time stamps or `-c Faults` for page faults: both leave their numbers in a section that a client can read out of the living process (`MARK` in `lazymcp.inc`). Compare two builds in turns, in random order, with a copy of one of them under another name beside them. Below one percent of a start, two equal programs differ, too.
 
 ## How the code is written
 
@@ -86,7 +86,7 @@ On Windows a fault leaves `fatal: exception N at lazymcp+N` in the server's log,
 
 ```powershell
 dotnet build src/LazyMcpAsm/LazyMcpAsm.asmproj -c Release -p:DebugSymbols=true -o C:\temp\lazymcp
-dumpbin /disasm C:\temp\lazymcp\win-x64\lazymcp.exe
+dumpbin /disasm C:\temp\lazymcp\freestanding\win-x64\lazymcp.exe
 ```
 
 On Linux and macOS a fault ends the program with its signal, and the system's own crash report has the place.
