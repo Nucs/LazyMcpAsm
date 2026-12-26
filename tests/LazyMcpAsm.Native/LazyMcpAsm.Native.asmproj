@@ -9,17 +9,8 @@
   <PropertyGroup>
     <TargetFrameworks>freestanding;libc</TargetFrameworks>
     <AssemblyName>lazymcp-native</AssemblyName>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <WarningsAsErrors></WarningsAsErrors>
-    <!-- As in LazyMcpAsm.asmproj. -->
-    <SourceDefines>LAZYMCP_VERSION=$(Version);LAZYMCP_VERSION_NUMBERS=$(Version.Replace('.', ',')),0</SourceDefines>
-    <DefineConstants Condition="!$(RuntimeIdentifier.EndsWith('-arm64'))">$(DefineConstants);$(SourceDefines)</DefineConstants>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(TargetFramework)' == 'freestanding'">
-    <RuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(TargetFramework)' == 'libc'">
-    <RuntimeIdentifiers>osx-x64;osx-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(TargetFramework)' == 'freestanding'">win-x64;win-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(TargetFramework)' == 'libc'">osx-x64;osx-arm64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
     <!-- Everything but the entry point, which needs a process of its own, and the program's file details. -->
@@ -28,10 +19,5 @@
     <AsmIncludeDirectory Include="../../src/LazyMcpAsm/" />
     <None Include="../../src/LazyMcpAsm/*.inc" />
   </ItemGroup>
-  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('osx-'))">
-    <AsmLibcSymbol Include="setpgid;wait4;waitid;realpath$DARWIN_EXTSN" />
-    <AsmLibcSymbol Include="fstat$INODE64;stat$INODE64" Condition="'$(RuntimeIdentifier)' == 'osx-x64'" />
-  </ItemGroup>
-  <Import Project="../../src/LazyMcpAsm/ntdll.targets" Condition="$(RuntimeIdentifier.StartsWith('win-'))" />
-  <Import Project="../../tools/Arm64.targets" />
+  <Import Project="../../src/LazyMcpAsm/lazymcp.targets" />
 </Project>

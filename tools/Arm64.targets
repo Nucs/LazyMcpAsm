@@ -26,7 +26,7 @@
                       Sources="@(Compile)"
                       RuntimeIdentifier="$(RuntimeIdentifier)"
                       Prelude="$(MSBuildThisFileDirectory)arm64.inc"
-                      Defines="$(SourceDefines)"
+                      Defines="$(DefineConstants)"
                       IncludeDirectories="@(AsmIncludeDirectory->'%(FullPath)')"
                       OutputDirectory="$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'artifacts', 'arm64', '$(MSBuildProjectName)', '$(Configuration)', '$(RuntimeIdentifier)'))">
       <Output TaskParameter="Translated" ItemName="_Arm64Translated" />
@@ -34,5 +34,9 @@
     <ItemGroup>
       <Compile Include="@(_Arm64Translated)" />
     </ItemGroup>
+    <!-- The translation has the symbols in it. llvm-mc takes numbers only and would stop at one that is a text. -->
+    <PropertyGroup>
+      <DefineConstants></DefineConstants>
+    </PropertyGroup>
   </Target>
 </Project>

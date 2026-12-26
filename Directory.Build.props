@@ -1,11 +1,13 @@
 <Project>
-  <!-- Settings of every project. An undocumented member of the C# code fails the build (CS1591). -->
+  <!-- Settings of every project. An undocumented member of the C# code fails the build (CS1591), and so does any warning of
+       the assembler, which in turn would stop at C#'s codes. -->
   <PropertyGroup>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <WarningsAsErrors>$(WarningsAsErrors);CS1591;nullable</WarningsAsErrors>
+    <WarningsAsErrors Condition="'$(MSBuildProjectExtension)' != '.asmproj'">$(WarningsAsErrors);CS1591;nullable</WarningsAsErrors>
+    <TreatWarningsAsErrors Condition="'$(MSBuildProjectExtension)' == '.asmproj'">true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 

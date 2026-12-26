@@ -1,0 +1,33 @@
+<Project>
+  <!-- What lazymcp's sources need from a build, the program's or the test library's, which assembles the same files. -->
+  <PropertyGroup>
+    <!-- The repository's version, as text and as four numbers. -->
+    <DefineConstants>$(DefineConstants);LAZYMCP_VERSION=$(Version);LAZYMCP_VERSION_NUMBERS=$(Version.Replace('.', ',')),0</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Functions of macOS' C library that the SDK's list does not have. -->
+    <AsmLibcSymbol Include="setpgid;wait4;waitid;realpath$DARWIN_EXTSN;fstat$INODE64;stat$INODE64" />
+  </ItemGroup>
+  <Import Project="../../tools/Arm64.targets" />
+
+  <!--
+    ntdll.dll's functions, from ntdll.def: the SDK writes an import library for kernel32 only.
+    Footgun: _AsmResolveToolchain and _AsmLinker are the SDK's private names, which an update may rename.
+  -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win-'))">
+    <NtdllMachine>$(RuntimeIdentifier.Substring(4))</NtdllMachine>
+    <NtdllImportLibrary>$(MSBuildProjectDirectory.Replace('\', '/'))/obj/ntdll-$(NtdllMachine).lib</NtdllImportLibrary>
+  </PropertyGroup>
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win-'))">
+    <LinkerArg Include="&quot;$(NtdllImportLibrary)&quot;" />
+  </ItemGroup>
+  <Target Name="WriteNtdllImportLibrary"
+          BeforeTargets="AsmAssemble"
+          DependsOnTargets="_AsmResolveToolchain"
+          Condition="$(RuntimeIdentifier.StartsWith('win-'))"
+          Inputs="$(MSBuildThisFileDirectory)ntdll.def"
+          Outputs="$(NtdllImportLibrary)">
+    <MakeDir Directories="$(MSBuildProjectDirectory)/obj" />
+    <Exec Command="$(_AsmLinker) -lib -machine:$(NtdllMachine) -def:&quot;$(MSBuildThisFileDirectory.Replace('\', '/'))ntdll.def&quot; -out:&quot;$(NtdllImportLibrary)&quot;" />
+  </Target>
+</Project>
